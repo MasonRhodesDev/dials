@@ -513,7 +513,7 @@ pub fn lid_graph(
         "held & unlocked"
     };
     label(&mut edges, "policy->t-defer", defer_reason);
-    label(&mut edges, "policy->t-sleep", "no claim in force");
+    label(&mut edges, "policy->t-sleep", "otherwise");
     label(&mut edges, "policy->COUNTDOWN", "suspend due");
     label(&mut edges, "COUNTDOWN->t-sleep", "elapsed");
     prune_arms(&mut edges, known, &["q-open->policy", "q-open->q-ext"]);
@@ -1634,7 +1634,7 @@ mod tests {
         assert_eq!(edge_label(&g, "q-ext->DOCKED"), "≥ 1 ext");
         assert_eq!(edge_label(&g, "q-ext->policy"), "0 ext");
         assert_eq!(edge_label(&g, "policy->t-defer"), "held & unlocked");
-        assert_eq!(edge_label(&g, "policy->t-sleep"), "no claim in force");
+        assert_eq!(edge_label(&g, "policy->t-sleep"), "otherwise");
         assert_eq!(edge_label(&g, "policy->COUNTDOWN"), "suspend due");
         assert_eq!(edge_label(&g, "COUNTDOWN->t-sleep"), "elapsed");
 
