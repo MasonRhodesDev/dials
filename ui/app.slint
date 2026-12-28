@@ -1,5 +1,6 @@
 // dials — desktop settings. Displays (canvas-first monitor profile editor),
-// Power, Help, and More (external settings tools from XDG desktop entries).
+// Power, Appearance, Users (AccountsService), System (hostname/time/locale via
+// systemd), Help, and More (external settings tools from XDG desktop entries).
 // UX: monitor-profiles/.plans/planning/ux_design.md
 
 import { Theme } from "theme.slint";
@@ -13,8 +14,12 @@ import {
 import { Palette, ScrollView, VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { PowerPage } from "power.slint";
 import { HelpPage, HelpNode, HelpEdge } from "help.slint";
+import { WallpaperField } from "wallpaper.slint";
+import { AppearancePage, SettingsField, Swatch } from "appearance.slint";
+import { SystemPage } from "system.slint";
+import { UsersPage, Users, UserRow, GroupCheck } from "users.slint";
 
-export { Theme, Palette, HelpNode, HelpEdge }
+export { Theme, Palette, HelpNode, HelpEdge, SettingsField, Swatch, Users, UserRow, GroupCheck }
 
 /// One external settings tool (More page). `section` groups rows.
 export struct SettingsEntry {
@@ -41,6 +46,9 @@ export struct CanvasMonitor {
     origin: bool,
     /// Live output the loaded profile has no entry for (kept only on save).
     unsaved: bool,
+    /// Background the output resolves to (wallpaper page), when decoded.
+    wallpaper: image,
+    has-wallpaper: bool,
 }
 
 /// Active snap guide (only present while snapped). `vertical` → line at x=`pos`.
@@ -140,6 +148,52 @@ export component AppWindow inherits Window {
     in-out property <string> help-lid-now: "";
     in-out property <string> help-power-now: "";
     in-out property <string> help-display-now: "";
+    // Which pages this build has and the machine can use (toolbar buttons).
+    in-out property <bool> page-displays: true;
+    in-out property <bool> page-power: true;
+    in-out property <bool> page-help: true;
+    in-out property <bool> page-appearance: true;
+    in-out property <bool> page-users: true;
+    in-out property <bool> page-system: true;
+    // System page (section 6). Users page state is the `Users` global.
+    in-out property <string> sys-static-hostname: "";
+    in-out property <string> sys-pretty-hostname: "";
+    in-out property <string> sys-hostname-draft: "";
+    in-out property <string> sys-pretty-draft: "";
+    in-out property <string> sys-timezone: "";
+    in-out property <bool> sys-can-ntp: false;
+    in-out property <bool> sys-ntp: false;
+    in-out property <bool> sys-ntp-synced: false;
+    in-out property <string> sys-lang: "";
+    in-out property <string> sys-layout: "";
+    in-out property <string> sys-tz-query: "";
+    in-out property <string> sys-lang-query: "";
+    in-out property <string> sys-layout-query: "";
+    in-out property <[string]> sys-tz-matches: [];
+    in-out property <[string]> sys-lang-matches: [];
+    in-out property <[string]> sys-layout-matches: [];
+    in-out property <string> sys-status-text: "";
+    // Appearance page (lmtt settings module).
+    in-out property <[SettingsField]> appearance-fields: [];
+    in-out property <string> appearance-mode: "dark";
+    in-out property <[Swatch]> appearance-swatches: [];
+    in-out property <string> appearance-wallpaper: "";
+    in-out property <bool> appearance-busy: false;
+    in-out property <bool> appearance-dirty: false;
+    in-out property <bool> appearance-available: false;
+    in-out property <string> appearance-status: "";
+    // Wallpaper field in the Displays inspector (wallpaper page module).
+    in-out property <bool> wallpaper-enabled: false;
+    in-out property <bool> wallpaper-is-origin: false;
+    in-out property <bool> wallpaper-override: false;
+    in-out property <bool> wallpaper-has-image: false;
+    in-out property <image> wallpaper-image;
+    in-out property <string> wallpaper-name: "";
+    in-out property <string> wallpaper-path: "";
+    in-out property <string> wallpaper-note: "";
+    in-out property <bool> wallpaper-busy: false;
+    in-out property <bool> wallpaper-can-apply: false;
+    in-out property <string> wallpaper-status: "";
 
     callback open-profile(int);
     callback open-current-desk();
@@ -176,6 +230,26 @@ export component AppWindow inherits Window {
     callback section-changed(int);
     callback telemetry-wake();
     callback launch-entry(int);
+    callback wallpaper-choose();
+    callback wallpaper-override-changed(bool);
+    // Invoked from worker threads via upgrade_in_event_loop (like telemetry-wake).
+    callback wallpaper-picked(string, string);
+    callback wallpaper-job-done(int, bool, string);
+    callback wallpaper-decoded(string, image);
+    callback appearance-set-mode(string);
+    callback appearance-field-text(string, string);
+    callback appearance-field-toggle(string, bool);
+    callback appearance-field-select(string, int);
+    callback appearance-apply();
+    callback appearance-revert();
+    callback appearance-job-done(int, bool, string);
+    // Invoked from the admin worker via upgrade_in_event_loop (Users and System).
+    callback admin-wake();
+    callback sys-apply-hostname(string);
+    callback sys-apply-pretty(string);
+    callback sys-set-ntp(bool);
+    callback sys-query-changed(int, string);
+    callback sys-picked(int, int);
 
     // Always-present root plane. Conditional pages are absolute-fill (if-alone shrink-wraps).
     Rectangle {
@@ -190,7 +264,7 @@ export component AppWindow inherits Window {
             spacing: Theme.space-md;
 
             KitToolbar {
-                KitButton {
+                if root.page-displays: KitButton {
                     text: "Displays";
                     primary: root.section == 0;
                     clicked => {
@@ -198,7 +272,7 @@ export component AppWindow inherits Window {
                         root.section-changed(0);
                     }
                 }
-                KitButton {
+                if root.page-power: KitButton {
                     text: "Power";
                     primary: root.section == 1;
                     clicked => {
@@ -206,7 +280,31 @@ export component AppWindow inherits Window {
                         root.section-changed(1);
                     }
                 }
-                KitButton {
+                if root.page-appearance: KitButton {
+                    text: "Appearance";
+                    primary: root.section == 4;
+                    clicked => {
+                        root.section = 4;
+                        root.section-changed(4);
+                    }
+                }
+                if root.page-users: KitButton {
+                    text: "Users";
+                    primary: root.section == 5;
+                    clicked => {
+                        root.section = 5;
+                        root.section-changed(5);
+                    }
+                }
+                if root.page-system: KitButton {
+                    text: "System";
+                    primary: root.section == 6;
+                    clicked => {
+                        root.section = 6;
+                        root.section-changed(6);
+                    }
+                }
+                if root.page-help: KitButton {
                     text: "Help";
                     primary: root.section == 2;
                     clicked => {
@@ -298,7 +396,11 @@ export component AppWindow inherits Window {
                 horizontal-stretch: 1;
                 subtitle: root.editor-badge
                     + " · "
-                    + root.editor-source
+                    // Which dir the profile lives in decides whether the
+                    // login screen (vigil reads only the shared one) uses it.
+                    + (root.editor-source == "user" ? "Yours only, not on the login screen"
+                        : root.editor-source == "shared" ? "Shared with the login screen"
+                        : root.editor-source)
                     + (root.editor-dirty ? " · Modified" : "");
 
                 if !root.renaming-profile: TouchArea {
@@ -426,6 +528,19 @@ export component AppWindow inherits Window {
                     border-color: m.unsaved
                         ? Theme.warning-fg
                         : (m.selected ? Theme.accent : Theme.border);
+                    clip: true;
+
+                    if m.has-wallpaper: Image {
+                        source: m.wallpaper;
+                        image-fit: cover;
+                        width: parent.width;
+                        height: parent.height;
+                        opacity: m.ghost ? Theme.ghost-alpha : 1;
+                    }
+                    // Keeps the label readable over a wallpaper.
+                    if m.has-wallpaper: Rectangle {
+                        background: Theme.canvas-bg.with-alpha(0.35);
+                    }
 
                     Text {
                         text: m.label + (m.origin ? " ★" : "") + (m.unsaved ? "\nnot saved" : "");
@@ -608,6 +723,21 @@ export component AppWindow inherits Window {
                             toggled(v) => { root.insp-enabled-changed(v); }
                         }
 
+                        if root.wallpaper-enabled: WallpaperField {
+                            is-origin: root.wallpaper-is-origin;
+                            override-on <=> root.wallpaper-override;
+                            has-image: root.wallpaper-has-image;
+                            image: root.wallpaper-image;
+                            name: root.wallpaper-name;
+                            path: root.wallpaper-path;
+                            note: root.wallpaper-note;
+                            busy: root.wallpaper-busy;
+                            can-apply: root.wallpaper-can-apply;
+                            status: root.wallpaper-status;
+                            choose => { root.wallpaper-choose(); }
+                            override-changed(on) => { root.wallpaper-override-changed(on); }
+                        }
+
                         KitDisclosure {
                             label: "Match / advanced";
                             open <=> root.show-advanced;
@@ -693,6 +823,68 @@ export component AppWindow inherits Window {
                 display-lit-edges: root.help-display-lit-edges;
                 display-width: root.help-display-width;
                 display-height: root.help-display-height;
+            }
+        }
+
+    if root.section == 4: ScrollView {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            AppearancePage {
+                fields: root.appearance-fields;
+                mode: root.appearance-mode;
+                swatches: root.appearance-swatches;
+                wallpaper: root.appearance-wallpaper;
+                busy: root.appearance-busy;
+                dirty: root.appearance-dirty;
+                available: root.appearance-available;
+                status-text: root.appearance-status;
+                set-mode(m) => { root.appearance-set-mode(m); }
+                field-text(id, t) => { root.appearance-field-text(id, t); }
+                field-toggle(id, v) => { root.appearance-field-toggle(id, v); }
+                field-select(id, i) => { root.appearance-field-select(id, i); }
+                apply => { root.appearance-apply(); }
+                revert => { root.appearance-revert(); }
+            }
+        }
+
+    if root.section == 5: ScrollView {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            UsersPage { }
+        }
+
+    if root.section == 6: ScrollView {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            SystemPage {
+                static-hostname: root.sys-static-hostname;
+                pretty-hostname: root.sys-pretty-hostname;
+                hostname-draft <=> root.sys-hostname-draft;
+                pretty-draft <=> root.sys-pretty-draft;
+                timezone: root.sys-timezone;
+                can-ntp: root.sys-can-ntp;
+                ntp <=> root.sys-ntp;
+                ntp-synced: root.sys-ntp-synced;
+                lang: root.sys-lang;
+                layout: root.sys-layout;
+                tz-query <=> root.sys-tz-query;
+                lang-query <=> root.sys-lang-query;
+                layout-query <=> root.sys-layout-query;
+                tz-matches: root.sys-tz-matches;
+                lang-matches: root.sys-lang-matches;
+                layout-matches: root.sys-layout-matches;
+                status-text: root.sys-status-text;
+                apply-hostname(t) => { root.sys-apply-hostname(t); }
+                apply-pretty(t) => { root.sys-apply-pretty(t); }
+                set-ntp(v) => { root.sys-set-ntp(v); }
+                query-changed(k, t) => { root.sys-query-changed(k, t); }
+                picked(k, i) => { root.sys-picked(k, i); }
             }
         }
 

@@ -4,9 +4,9 @@
 %bcond_without check
 
 Name:           dials
-Version:        0.4.4
+Version:        0.5.1
 Release:        1%{?dist}
-Summary:        Desktop settings: displays, power, and a hub for other settings tools
+Summary:        Desktop settings: displays, power, users, system and a settings hub
 License:        MIT
 URL:            https://github.com/MasonRhodesDev/dials
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
@@ -26,16 +26,28 @@ BuildRequires:  wayland-devel
 BuildRequires:  mesa-libGL-devel
 BuildRequires:  mesa-libEGL-devel
 BuildRequires:  libstdc++-devel
+# crypt_gensalt_ra / crypt_ra for AccountsService password hashes.
+BuildRequires:  libxcrypt-devel
 Requires:       mesa-libGL
 Requires:       fontconfig
 Recommends:     hyprstate
+# Wallpaper field in Displays: runs `lmtt wallpaper` / `lmtt switch`.
+Recommends:     lmtt
+# Users page writes (read-only without it); polkit's pkexec for groups.
+Recommends:     accountsservice
+Recommends:     polkit
 
 %description
 Slint desktop settings application. Displays and Power edit hyprstate's
 monitor-profile layouts and power policy map and show how lid/power/profile
-state is derived; More lists every other installed settings tool from its
-XDG desktop entry (Categories=Settings; or X-Dials-Section=) and launches
-it. Configuration lives in ~/.config/hypr and is not part of this package.
+state is derived; Displays also shows and sets each monitor's wallpaper
+through lmtt and the appearance-profiles registry; Appearance edits lmtt's
+settings from its config schema; Users manages local accounts and groups
+through AccountsService and polkit; System sets hostname, time zone, NTP,
+language and keyboard through systemd; More lists every other
+installed settings tool from its XDG desktop entry (Categories=Settings; or
+X-Dials-Section=) and launches it. Configuration lives in ~/.config/hypr and
+~/.config/appearance-profiles and is not part of this package.
 
 %prep
 # -a1 unpacks the vendor tarball (vendor/ at its root) into the source dir.
@@ -55,9 +67,9 @@ git = "https://github.com/MasonRhodesDev/hyprstate"
 rev = "746bbd2608f19e7e9ac5113131710f54f6c98f9e"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/MasonRhodesDev/slint-kit?rev=ccd7397c3da83ff835d6295d6ec3841fc32c8bac"]
+[source."git+https://github.com/MasonRhodesDev/slint-kit?rev=3581f653546ae1e187bc3f2bb20c54019d0a202a"]
 git = "https://github.com/MasonRhodesDev/slint-kit"
-rev = "ccd7397c3da83ff835d6295d6ec3841fc32c8bac"
+rev = "3581f653546ae1e187bc3f2bb20c54019d0a202a"
 replace-with = "vendored-sources"
 
 [source."git+https://github.com/MasonRhodesDev/linux-multi-theme-toggle?rev=344529cd124c131da40409b152bc1604eebd53d0"]
@@ -95,6 +107,53 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/dials.desktop
 %{_datadir}/applications/dials.desktop
 
 %changelog
+* Thu Oct 15 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.1-1
+- Users and System: when a password prompt isn't answered within systemd's
+  25 s polkit wait, the status line says so and to try again, instead of
+  "Method call timed out".
+
+* Thu Oct 15 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.0-1
+- Users page: accounts (create, full name, picture, administrator, disable
+  login, password, delete with or without the home directory), group
+  membership, and groups you make, through AccountsService and pkexec'd
+  shadow tools. Changing your own password as a standard user runs passwd.
+- System page: hostname, device name, time zone, NTP, language and keyboard
+  layout through hostnamed, timedated and localed; keyboard options survive a
+  layout change.
+- Every Users and System change is authorized by polkit through the
+  session's agent; dials never runs as root. Recommends accountsservice and
+  polkit.
+- Displays: Save writes to the shared /etc/monitor-profiles whenever it is
+  writable, so the login screen sees the change; the editor says whether a
+  profile is yours only or shared.
+- Wrapped text takes its minimum height from slint-kit.
+- tests/qa: hypr-qa scenarios for every Users and System write, run in a VM.
+
+* Wed Oct 14 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.4.7-1
+- Displays inspector: the wallpaper field's note and path no longer get the
+  "Match / advanced" disclosure drawn over them, and the Choose button stays
+  inside the panel. Slint measures a conditional layout child at its
+  preferred width, so wrapped text inside one now pins its own height; the
+  same pin on the Appearance descriptions, Power sensors note, Help notes
+  and the More empty-state line.
+- The two entries tests that set and clear TERMINAL no longer race.
+
+* Tue Oct 13 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.4.6-1
+- Appearance page: lmtt's settings rendered from its own config schema, with
+  option lists from lmtt-core's detectors. Dark/Light switches at once; Apply
+  writes ~/.config/lmtt/config.toml without touching comments and re-renders
+  with lmtt switch; the palette lmtt derived is shown. Reads the packaged
+  schema from lmtt 0.3.3, or the copy lmtt-config writes.
+- Wallpaper stub tests no longer race on parallel builders.
+
+* Tue Oct 13 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.4.5-1
+- Displays shows each monitor's wallpaper on its tile and sets it from the
+  inspector through lmtt: the origin display owns the global wallpaper, any
+  other display can override it. Images are picked with the XDG portal.
+- Pages are feature-gated in-process modules (displays, power, help,
+  wallpaper) that meet only through hooks; More is always present.
+- Recommends lmtt (wallpaper selection; `wallpaper unset` needs 0.3.2).
+
 * Fri Aug 28 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.4.4-1
 - Profile editor shows newly plugged monitors (seeded from live layout) and marks them unsaved until the profile is saved.
 
