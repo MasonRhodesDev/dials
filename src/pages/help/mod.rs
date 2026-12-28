@@ -67,6 +67,14 @@ fn to_help_edges(edges: &[help_graph::Edge], active: bool) -> ModelRc<HelpEdge> 
     ))
 }
 
+fn live_claim(live: &telemetry::HelpLive) -> help_graph::Claim {
+    help_graph::Claim {
+        inhibitor: live.have_frame && live.inhibitor,
+        locked: live.have_frame && live.locked,
+        battery_low: live.have_frame && live.low_battery && !live.on_ac,
+    }
+}
+
 fn ext_mon_count(live: &[hyprctl::HyprMonitor]) -> u32 {
     let n = live.iter().filter(|m| !m.name.starts_with("eDP")).count();
     u32::try_from(n).unwrap_or(0)
@@ -202,11 +210,7 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         && !live.desired_profile.is_empty()
         && power_io::override_profile().as_deref() == Some(live.desired_profile.as_str());
 
-    let claim = help_graph::Claim {
-        inhibitor: live.have_frame && live.inhibitor,
-        locked: live.have_frame && live.locked,
-        battery_low: live.have_frame && live.low_battery,
-    };
+    let claim = live_claim(live);
     let lock_body = if live.have_frame {
         if live.locked {
             String::from("locked · daemon")
@@ -275,4 +279,46 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
     ui.set_help_display_lit_edges(to_help_edges(&display_g.edges, true));
     ui.set_help_display_width(display_g.width);
     ui.set_help_display_height(display_g.height);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn low_battery_with_claim(on_ac: bool) -> telemetry::HelpLive {
+        telemetry::HelpLive {
+            have_frame: true,
+            inhibitor: true,
+            low_battery: true,
+            on_ac,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_low_battery_on_ac_leaves_the_claim_in_force() {
+        let claim = live_claim(&low_battery_with_claim(true));
+        assert!(claim.defers());
+        assert!(help_graph::lid_now("DEFERRED", claim).contains("keep-awake held"));
+        assert!(help_graph::idle_now("DEFERRED", claim).contains("held awake"));
+        assert!(help_graph::lid_now("LID_OPEN", claim).contains("defer/awake"));
+        assert!(help_graph::lid_now("DOCKED", claim).contains("defer/awake"));
+
+        let graph =
+            help_graph::lid_graph("open", false, 0, "0 externals", "held", claim, "DEFERRED");
+        let arm = graph
+            .edges
+            .iter()
+            .find(|e| e.id == "policy->t-defer")
+            .unwrap();
+        assert!(arm.active);
+        assert_eq!(arm.label, "held & unlocked");
+    }
+
+    #[test]
+    fn a_low_battery_off_ac_ends_the_claim() {
+        let claim = live_claim(&low_battery_with_claim(false));
+        assert!(!claim.defers());
+        assert!(help_graph::lid_now("LID_OPEN", claim).contains("overridden by battery-low"));
+    }
 }
