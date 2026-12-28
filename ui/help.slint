@@ -8,8 +8,6 @@ export struct HelpNode {
     caption: string,
     label: string,
     kind: string,
-    // "decision" (square) | "outcome" (terminal triangle) | "input" (data
-    // card) | "effect" (borderless annotation).
     shape: string,
     x: float,
     y: float,
@@ -21,15 +19,11 @@ export struct HelpNode {
 export struct HelpEdge {
     id: string,
     commands: string,
-    // Branch condition that selects this edge; empty for structural feeds.
     label: string,
-    // Anchor for the label and the pruned double-slash mark.
     mid-x: float,
     mid-y: float,
     active: bool,
-    // A not-taken arm of an evaluated decision.
     pruned: bool,
-    // Path commands for the two prune slashes; empty unless pruned.
     slash: string,
 }
 
@@ -98,9 +92,6 @@ export component HelpGraph inherits VerticalLayout {
             stroke-line-join: round;
             animate stroke { duration: 180ms; }
         }
-        // Pruned arms: two slashes across a branch a reached decision did not
-        // take (deterministic graph — this is the only "road not taken" mark).
-        // Empty `slash` (a taken or never-reached arm) draws nothing.
         for e in root.muted-edges: Path {
             x: 0;
             y: 0;
@@ -118,9 +109,6 @@ export component HelpGraph inherits VerticalLayout {
         }
 
         for n in root.nodes: Rectangle {
-            // Shape is the single source of truth: square = decision, rounded +
-            // terminal triangle = outcome, data card = input, borderless =
-            // effect annotation.
             x: n.x * 1px;
             y: n.y * 1px;
             width: n.w * 1px;
@@ -135,8 +123,6 @@ export component HelpGraph inherits VerticalLayout {
             animate border-color { duration: 180ms; }
             animate background { duration: 180ms; }
 
-            // Input data card: a left tab bar marks it as a given, not a
-            // decision.
             if n.shape == "input": Rectangle {
                 x: 0;
                 y: 2px;
@@ -144,8 +130,6 @@ export component HelpGraph inherits VerticalLayout {
                 height: parent.height - 4px;
                 background: Theme.tertiary;
             }
-            // Outcome terminal marker: a small triangle leading into the
-            // outcome — "this branch ends here".
             if n.shape == "outcome": Path {
                 x: -7px;
                 y: parent.height / 2 - 7px;
@@ -185,11 +169,7 @@ export component HelpGraph inherits VerticalLayout {
             }
         }
 
-        // Branch conditions ride on their edge — the answer that selects it.
-        // Muted arms first, lit arm over them so the taken condition reads
-        // clearly.
         for e in root.muted-edges: Rectangle {
-            // Transparent wrapper fills the canvas; the pill positions itself.
             if e.label != "": Rectangle {
                 x: e.mid-x * 1px;
                 y: e.mid-y * 1px - 9px;
@@ -227,7 +207,6 @@ export component HelpGraph inherits VerticalLayout {
     }
 }
 
-// One legend item: a swatch plus its meaning.
 component LegendItem inherits HorizontalLayout {
     in property <string> text;
     spacing: Theme.space-xs;
@@ -241,7 +220,6 @@ component LegendItem inherits HorizontalLayout {
     }
 }
 
-// Shape → meaning key for the decision-tree graphs.
 export component HelpLegend inherits VerticalLayout {
     spacing: Theme.space-xs;
     alignment: start;
@@ -335,7 +313,7 @@ export component HelpLegend inherits VerticalLayout {
         }
     }
     KitMuted {
-        text: "Deterministic decision graph — no chance nodes. Bold-lit is the live path from daemon telemetry.";
+        text: "Every rule is deterministic. The lit path is live from the daemon.";
         wrap-text: true;
     }
 }
@@ -396,7 +374,7 @@ export component HelpPage inherits VerticalLayout {
     HelpGraph {
         heading: "Lid and dock";
         now-text: root.lid-now;
-        rules-note: "Rules: lid and dock choose a path. Terminals are idle/sleep or defer/awake. 30s grace precedes idle/sleep when undocked. A keep-awake claim defers only while unlocked and off the battery-low floor. Docking ignores the lid as a suspend trigger, but a standing idle-suspend request outranks it.";
+        rules-note: "Rules: lid and dock choose a path. Terminals are idle/sleep or defer/awake. A grace period precedes idle/sleep, and lid-grace sets its length for a lid close. A keep-awake claim defers only while unlocked and off the battery-low floor. With lid-ac = defer, a lid closed on the charger also stays awake. Docking ignores the lid as a suspend trigger, but a standing idle-suspend request outranks it.";
         nodes: root.lid-nodes;
         muted-edges: root.lid-muted-edges;
         lit-edges: root.lid-lit-edges;

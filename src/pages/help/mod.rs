@@ -224,7 +224,8 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
     } else {
         String::from("—")
     };
-    let lid_g = help_graph::lid_graph(&lid_body, ext, &ext_body, &inh_body, claim, win);
+    let lid_closed = live.have_frame && live.lid_closed;
+    let lid_g = help_graph::lid_graph(&lid_body, lid_closed, ext, &ext_body, &inh_body, claim, win);
     let idle_g = help_graph::idle_graph(&idle_body, &inh_body, &lock_body, &bat_body, claim, win);
     let power_g = help_graph::power_graph(
         &ac_body,

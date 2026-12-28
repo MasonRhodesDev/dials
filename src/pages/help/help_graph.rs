@@ -45,12 +45,7 @@ pub struct Node {
     pub id: String,
     pub caption: String,
     pub label: String,
-    /// Layout/telemetry kind: "input" | "logic" | "out" | "effect".
     pub kind: String,
-    /// Decision-tree shape, the single source of truth for how the node is
-    /// drawn: "decision" (square), "outcome" (terminal triangle), "input"
-    /// (data card) or "effect" (borderless annotation beside its outcome).
-    /// Derived from `kind` in exactly one place — [`shape_for`].
     pub shape: String,
     pub x: f32,
     pub y: f32,
@@ -63,24 +58,14 @@ pub struct Node {
 pub struct Edge {
     pub id: String,
     pub commands: String,
-    /// Branch condition that selects this edge (the answer, e.g. "open",
-    /// "≥ 1 ext", "yes"/"no") — empty for structural feeds that carry no choice.
     pub label: String,
-    /// A representative point on the edge, used to anchor the label and the
-    /// pruned double-slash mark.
     pub mid_x: f32,
     pub mid_y: f32,
     pub active: bool,
-    /// A not-taken out-branch of a decision that WAS evaluated. Deterministic
-    /// FSMs have no chance nodes, so this is the only "road not taken" mark.
     pub pruned: bool,
-    /// Path commands for the two prune slashes, in graph viewbox coords.
-    /// Empty unless `pruned`.
     pub slash: String,
 }
 
-/// The one place `kind` becomes a drawn shape. Square decisions, triangle
-/// outcomes, data-card inputs, borderless effect annotations.
 fn shape_for(kind: &str) -> &'static str {
     match kind {
         "logic" => "decision",
@@ -142,8 +127,11 @@ pub fn lid_now(win: &str, claim: Claim) -> String {
                 format!("Now: docked — lid ignored; idle/sleep{note}.")
             }
         }
+        "DEFERRED" if !claim.defers() => {
+            "Now: defer/awake. Lid closed on the charger (lid-ac = defer).".into()
+        }
         "DEFERRED" => "Now: defer/awake — keep-awake held on an unlocked machine.".into(),
-        "COUNTDOWN" => "Now: idle/sleep — 30s grace, then lock and suspend.".into(),
+        "COUNTDOWN" => "Now: idle/sleep. Grace period, then lock and suspend.".into(),
         "SUSPENDING" => "Now: idle/sleep — locking and suspending.".into(),
         "" => "Now: waiting for hyprstate daemon…".into(),
         other => format!("Now: {other}"),
@@ -161,7 +149,7 @@ pub fn idle_now(win: &str, claim: Claim) -> String {
              separately)."
                 .into()
         }
-        "GRACE" => "Now: 30s grace — locker proven live, then suspend.".into(),
+        "GRACE" => "Now: grace period. Locker proven live, then suspend.".into(),
         "SUSPEND" => "Now: suspending.".into(),
         other => format!("Now: {other}"),
     }
@@ -179,7 +167,6 @@ fn lit_ladder_node(win: &str, claim: Claim) -> &'static str {
         "SUSPENDING" => "SUSPEND",
         "COUNTDOWN" => "GRACE",
         _ if claim.locked => "LOCK",
-        "DEFERRED" => "HELD_AWAKE",
         _ if claim.defers() => "HELD_AWAKE",
         _ => "AWAKE",
     }
@@ -307,13 +294,9 @@ pub fn display_now(active: &str) -> String {
 
 /// `win` is the daemon's current State label (e.g. LID_OPEN).
 /// `claim` is the live keep-awake claim plus the bits that revoke it.
-///
-/// Lid and dock are path, not terminals. The only terminals are idle/sleep
-/// and defer/awake. 30s grace precedes idle/sleep when the lid is closed
-/// and undocked. A claim defers only while the machine is unlocked and off
-/// the battery-low floor (POWER_SPEC decisions 3 and 6).
 pub fn lid_graph(
     lid_body: &str,
+    lid_closed: bool,
     ext_mon_count: u32,
     ext_body: &str,
     inh_body: &str,
@@ -321,16 +304,17 @@ pub fn lid_graph(
     win: &str,
 ) -> Graph {
     let defers = claim.defers();
-    let open = win == "LID_OPEN";
-    let docked = win == "DOCKED";
+    let known = !win.is_empty();
+    let open = known && !lid_closed;
+    let closed = known && lid_closed;
+    let docked = closed && ext_mon_count >= 1;
+    let undocked = closed && !docked;
+    let resting = win == "LID_OPEN" || win == "DOCKED";
     let deferred = win == "DEFERRED";
-    let countdown = win == "COUNTDOWN";
     let suspending = win == "SUSPENDING";
-    let closed = docked || deferred || countdown || suspending;
-    let known = open || closed;
-    let grace = countdown || suspending;
-    let defer = (open && defers) || (docked && defers) || deferred;
-    let sleep = (open && !defers) || (docked && !defers) || grace;
+    let grace = suspending || win == "COUNTDOWN";
+    let defer = deferred || (resting && defers);
+    let sleep = grace || (resting && !defers);
 
     let inter_w = 168.0;
     let term_w = 168.0;
@@ -343,9 +327,9 @@ pub fn lid_graph(
     stack_inputs(
         &mut nodes,
         &[
-            ("lid", "lid", lid_body, true),
-            ("ext", "ext", ext_body, ext_mon_count >= 1),
-            ("inh", "keep-awake", inh_body, claim.inhibitor),
+            ("lid", "lid", lid_body, known),
+            ("ext", "ext", ext_body, known && ext_mon_count >= 1),
+            ("inh", "keep-awake", inh_body, known && claim.inhibitor),
         ],
     );
     nodes.push(node(
@@ -384,7 +368,7 @@ pub fn lid_graph(
     nodes.push(node(
         "policy",
         "resolve",
-        "idle policy\nheld & unlocked → defer\nlocked · battery-low · released → idle",
+        "held & unlocked → defer\nlocked or battery-low\nor released → no claim",
         "logic",
         col_policy,
         col_y(1, ROW_H),
@@ -396,9 +380,9 @@ pub fn lid_graph(
         "COUNTDOWN",
         "intermediate",
         if suspending {
-            "lid action · 30s elapsed\nlocking and suspending"
+            "grace elapsed\nlocking and suspending"
         } else {
-            "30s grace\nlid actions only"
+            "grace period\ncancel re-evaluates"
         },
         "out",
         col_grace,
@@ -452,7 +436,7 @@ pub fn lid_graph(
         &nodes,
         "q-ext",
         "policy",
-        deferred || grace,
+        undocked,
         COL2 - 32.0,
         col_policy - GUTTER * 0.5 + 12.0,
         bottom + 12.0,
@@ -463,17 +447,19 @@ pub fn lid_graph(
     edges.push(ortho_h(&nodes, "policy", "COUNTDOWN", grace));
     edges.push(ortho_h(&nodes, "COUNTDOWN", "t-sleep", grace));
 
-    // Branch conditions on every decision arm; effects stay on the outcomes.
     label(&mut edges, "q-open->policy", "open");
     label(&mut edges, "q-open->q-ext", "closed");
     label(&mut edges, "q-ext->DOCKED", "≥ 1 ext");
     label(&mut edges, "q-ext->policy", "0 ext");
-    label(&mut edges, "policy->t-defer", "held & unlocked");
-    label(&mut edges, "policy->t-sleep", "locked · released");
-    label(&mut edges, "policy->COUNTDOWN", "closed · undocked");
-    label(&mut edges, "COUNTDOWN->t-sleep", "30s");
-    // Prune the not-taken arms of the decisions the live path reached. q-ext
-    // is only reached when the lid is closed; leave it neutral when open.
+    let defer_reason = if deferred && !defers {
+        "closed on charger"
+    } else {
+        "held & unlocked"
+    };
+    label(&mut edges, "policy->t-defer", defer_reason);
+    label(&mut edges, "policy->t-sleep", "no claim in force");
+    label(&mut edges, "policy->COUNTDOWN", "suspend due");
+    label(&mut edges, "COUNTDOWN->t-sleep", "elapsed");
     prune_arms(&mut edges, known, &["q-open->policy", "q-open->q-ext"]);
     prune_arms(&mut edges, closed, &["q-ext->DOCKED", "q-ext->policy"]);
     prune_arms(
@@ -684,8 +670,6 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
             );
             arms.push(arm);
         }
-        // The ranking is always evaluated; every arm but the winner is a road
-        // not taken.
         let arm_refs: Vec<&str> = arms.iter().map(String::as_str).collect();
         prune_arms(&mut edges, true, &arm_refs);
     }
@@ -757,10 +741,6 @@ fn cascade(
             edges.push(ortho_v_spine(&nodes, step.q_id, next.q_id, fell));
         }
     }
-    // Every decision's two arms carry the answer that selects them: the match
-    // arm ("yes") to its outcome, the fall-through spine ("no") to the next
-    // question. Prune the not-taken arm of each decision the path reached
-    // (index ≤ winner); decisions past the winner were never evaluated.
     for (i, step) in steps.iter().enumerate() {
         let match_arm = format!("{}->{}", step.q_id, step.state_id);
         label(&mut edges, &match_arm, "yes");
@@ -855,10 +835,6 @@ fn ortho_h_gutter(nodes: &[Node], from: &str, to: &str, active: bool, gutter_x: 
     } else {
         format!("M {x0:.1} {y0:.1} L {gutter:.1} {y0:.1} L {gutter:.1} {y1:.1} L {x1:.1} {y1:.1}")
     };
-    // Anchor the label/prune mark at the elbow (the actual gutter x, jitter
-    // included so a slash lands on the drawn line) at the mean docking height.
-    // Arms fanning from one decision to different rows separate vertically
-    // instead of stacking on a single point.
     edge(from, to, commands, gutter, (y0 + y1) * 0.5, active)
 }
 
@@ -904,12 +880,9 @@ fn ortho_v_spine(nodes: &[Node], from: &str, to: &str, active: bool) -> Edge {
     let x_b = b.x;
     let commands =
         format!("M {x_a:.1} {y0:.1} L {x:.1} {y0:.1} L {x:.1} {y1:.1} L {x_b:.1} {y1:.1}");
-    // The "else" / fall-through arm: anchor on the vertical spine, in the
-    // clear gutter just left of the logic column.
     edge(from, to, commands, x - 16.0, (y0 + y1) * 0.5, active)
 }
 
-/// Build an [`Edge`] with a label/prune anchor and no branch label yet.
 fn edge(from: &str, to: &str, commands: String, mid_x: f32, mid_y: f32, active: bool) -> Edge {
     Edge {
         id: format!("{from}->{to}"),
@@ -923,8 +896,6 @@ fn edge(from: &str, to: &str, commands: String, mid_x: f32, mid_y: f32, active: 
     }
 }
 
-/// Two forward slashes across the edge at its anchor — Lucid's "branch not
-/// taken" mark, in graph viewbox coords.
 fn slash_marks(x: f32, y: f32) -> String {
     format!(
         "M {:.1} {:.1} L {:.1} {:.1} M {:.1} {:.1} L {:.1} {:.1}",
@@ -939,16 +910,12 @@ fn slash_marks(x: f32, y: f32) -> String {
     )
 }
 
-/// Put the branch condition on an edge (the answer that selects it).
 fn label(edges: &mut [Edge], id: &str, text: &str) {
     if let Some(e) = edges.iter_mut().find(|e| e.id == id) {
         e.label = text.into();
     }
 }
 
-/// Mark the not-taken arms of a decision that was evaluated. A decision that
-/// was never reached is left neutral (`evaluated == false`): only the roads
-/// off a road actually travelled get the prune slashes.
 fn prune_arms(edges: &mut [Edge], evaluated: bool, ids: &[&str]) {
     if !evaluated {
         return;
@@ -1049,6 +1016,7 @@ mod tests {
     fn lid_tree_has_exactly_two_terminals() {
         let g = lid_graph(
             "open",
+            false,
             0,
             "0 externals",
             "idle",
@@ -1074,7 +1042,7 @@ mod tests {
             "30s grace must precede idle/sleep"
         );
         assert_eq!(grace.caption, "intermediate");
-        assert!(grace.label.contains("lid actions only"));
+        assert!(grace.label.contains("cancel re-evaluates"));
         assert!(!g.edges.iter().any(|e| e.id.starts_with("t-defer->")));
         assert!(!g.edges.iter().any(|e| e.id.starts_with("t-sleep->")));
     }
@@ -1083,6 +1051,7 @@ mod tests {
     fn lid_lights_from_daemon_win() {
         let g = lid_graph(
             "closed · logind",
+            true,
             0,
             "0 externals",
             "idle · none",
@@ -1107,6 +1076,7 @@ mod tests {
     fn lid_edges_are_orthogonal() {
         let g = lid_graph(
             "closed",
+            true,
             0,
             "0 externals",
             "idle",
@@ -1123,7 +1093,7 @@ mod tests {
 
     #[test]
     fn lid_deferred_from_daemon() {
-        let g = lid_graph("closed", 0, "0 externals", "held", held(), "DEFERRED");
+        let g = lid_graph("closed", true, 0, "0 externals", "held", held(), "DEFERRED");
         assert!(node_active(&g, "t-defer"));
         assert!(edge_active(&g, "inh->policy"));
         assert!(edge_active(&g, "q-ext->policy"));
@@ -1136,6 +1106,7 @@ mod tests {
     fn lid_open_inhibit_lights_defer_awake() {
         let g = lid_graph(
             "open · daemon",
+            false,
             2,
             "2 externals",
             "held · daemon",
@@ -1157,6 +1128,7 @@ mod tests {
     fn lid_open_no_inhibit_lights_idle_sleep() {
         let g = lid_graph(
             "open",
+            false,
             0,
             "0 externals",
             "idle",
@@ -1173,7 +1145,7 @@ mod tests {
 
     #[test]
     fn lid_docked_is_intermediate_then_idle_terminal() {
-        let g = lid_graph("closed", 2, "2 externals", "held", held(), "DOCKED");
+        let g = lid_graph("closed", true, 2, "2 externals", "held", held(), "DOCKED");
         assert!(node_active(&g, "DOCKED"));
         assert!(node_active(&g, "t-defer"));
         assert!(edge_active(&g, "q-ext->DOCKED"));
@@ -1189,6 +1161,7 @@ mod tests {
     fn lid_suspending_keeps_grace_then_idle_sleep() {
         let g = lid_graph(
             "closed",
+            true,
             0,
             "0 externals",
             "idle",
@@ -1209,6 +1182,7 @@ mod tests {
     fn edges_dock_to_node_borders() {
         let g = lid_graph(
             "open",
+            false,
             0,
             "0 externals",
             "idle",
@@ -1262,7 +1236,7 @@ mod tests {
 
     #[test]
     fn lid_resolve_text_states_the_decided_model() {
-        let g = lid_graph("open", 0, "0 externals", "held", held(), "LID_OPEN");
+        let g = lid_graph("open", false, 0, "0 externals", "held", held(), "LID_OPEN");
         let policy = g.nodes.iter().find(|n| n.id == "policy").unwrap();
         assert!(
             policy.label.contains("held & unlocked → defer"),
@@ -1272,7 +1246,7 @@ mod tests {
         assert!(
             policy
                 .label
-                .contains("locked · battery-low · released → idle"),
+                .contains("locked or battery-low\nor released → no claim"),
             "locked and battery-low bypass the claim: {}",
             policy.label
         );
@@ -1292,7 +1266,7 @@ mod tests {
             locked: true,
             ..held()
         };
-        let g = lid_graph("open", 0, "0 externals", "held", claim, "LID_OPEN");
+        let g = lid_graph("open", false, 0, "0 externals", "held", claim, "LID_OPEN");
         assert!(node_active(&g, "t-sleep"));
         assert!(!node_active(&g, "t-defer"));
         assert!(lid_now("LID_OPEN", claim).contains("ended at the lock"));
@@ -1304,7 +1278,7 @@ mod tests {
             battery_low: true,
             ..held()
         };
-        let g = lid_graph("closed", 2, "2 externals", "held", claim, "DOCKED");
+        let g = lid_graph("closed", true, 2, "2 externals", "held", claim, "DOCKED");
         assert!(node_active(&g, "t-sleep"));
         assert!(!node_active(&g, "t-defer"));
         assert!(lid_now("DOCKED", claim).contains("overridden by battery-low"));
@@ -1494,9 +1468,7 @@ mod tests {
 
     #[test]
     fn shapes_follow_decision_tree_convention() {
-        // Lucidchart mapping: square = decision, terminal triangle = outcome,
-        // data card = input/given, borderless = effect annotation.
-        let g = lid_graph("open", 2, "2 externals", "held", held(), "DOCKED");
+        let g = lid_graph("open", false, 2, "2 externals", "held", held(), "DOCKED");
         for id in ["q-open", "q-ext", "policy"] {
             assert_eq!(node_shape(&g, id), "decision", "{id} is a decision");
         }
@@ -1525,7 +1497,7 @@ mod tests {
         assert_eq!(node_shape(&p, "fx-docked-ac"), "effect");
         assert_eq!(node_shape(&p, "ac"), "input");
 
-        let idle = idle_graph("—", "held", "unlocked", "ok", held(), "DEFERRED");
+        let idle = idle_graph("", "held", "unlocked", "ok", held(), "DEFERRED");
         assert_eq!(node_shape(&idle, "q-held"), "decision");
         assert_eq!(node_shape(&idle, "HELD_AWAKE"), "outcome");
         assert_eq!(node_shape(&idle, "fx-held-awake"), "effect");
@@ -1540,17 +1512,16 @@ mod tests {
 
     #[test]
     fn branch_labels_carry_the_condition_not_the_effect() {
-        let g = lid_graph("open", 2, "2 externals", "held", held(), "DOCKED");
-        // Each decision's arms carry the answer that selects them.
+        let g = lid_graph("open", false, 2, "2 externals", "held", held(), "DOCKED");
         assert_eq!(edge_label(&g, "q-open->policy"), "open");
         assert_eq!(edge_label(&g, "q-open->q-ext"), "closed");
         assert_eq!(edge_label(&g, "q-ext->DOCKED"), "≥ 1 ext");
         assert_eq!(edge_label(&g, "q-ext->policy"), "0 ext");
         assert_eq!(edge_label(&g, "policy->t-defer"), "held & unlocked");
-        assert_eq!(edge_label(&g, "policy->t-sleep"), "locked · released");
-        assert_eq!(edge_label(&g, "policy->COUNTDOWN"), "closed · undocked");
+        assert_eq!(edge_label(&g, "policy->t-sleep"), "no claim in force");
+        assert_eq!(edge_label(&g, "policy->COUNTDOWN"), "suspend due");
+        assert_eq!(edge_label(&g, "COUNTDOWN->t-sleep"), "elapsed");
 
-        // Cascade decisions answer yes / no.
         let p = power_graph(
             "plugged",
             "0 externals",
@@ -1562,7 +1533,6 @@ mod tests {
         );
         assert_eq!(edge_label(&p, "q-dock->docked-ac"), "yes");
         assert_eq!(edge_label(&p, "q-dock->q-ac"), "no");
-        // The effect text stays on its node; it never rides on an edge.
         let fx = p.nodes.iter().find(|n| n.id == "fx-ac").unwrap();
         assert!(fx.label.contains("Apply"));
         assert!(
@@ -1573,8 +1543,6 @@ mod tests {
 
     #[test]
     fn evaluated_decisions_prune_their_not_taken_arms() {
-        // Winner is the last rung: every earlier decision was reached, and its
-        // match arm is a road not taken — pruned, with the slash marks.
         let g = power_graph(
             "battery",
             "0 externals",
@@ -1595,8 +1563,6 @@ mod tests {
             "the taken arm is not pruned"
         );
 
-        // Winner is the first rung: the else-spine it did not fall through is
-        // pruned; decisions below were never reached and stay neutral.
         let d = power_graph(
             "plugged",
             "2 externals",
@@ -1616,9 +1582,9 @@ mod tests {
         );
         assert!(!edge_pruned(&d, "q-low->battery-low"));
 
-        // Lid: q-ext is only reached when the lid is closed.
         let open = lid_graph(
             "open",
+            false,
             0,
             "0 externals",
             "idle",
@@ -1640,8 +1606,7 @@ mod tests {
             "the taken policy arm is not pruned"
         );
 
-        // No daemon frame: nothing evaluated, nothing pruned.
-        let dark = idle_graph("—", "—", "—", "—", Claim::default(), "");
+        let dark = idle_graph("", "", "", "", Claim::default(), "");
         assert!(dark.edges.iter().all(|e| !e.pruned));
     }
 
@@ -1656,5 +1621,128 @@ mod tests {
         assert!(sig.w > IN_W);
         assert!(sig.h > IN_H);
         assert!(rank.x > sig.x + sig.w);
+    }
+
+    fn lid(lid_closed: bool, ext: u32, claim: Claim, win: &str) -> Graph {
+        lid_graph("lid", lid_closed, ext, "ext", "claim", claim, win)
+    }
+
+    fn assert_edges(g: &Graph, lit: &[&str], unlit: &[&str]) {
+        for id in lit {
+            assert!(edge_active(g, id), "{id} should be lit");
+        }
+        for id in unlit {
+            assert!(!edge_active(g, id), "{id} should not be lit");
+        }
+    }
+
+    #[test]
+    fn a_request_with_the_lid_open_counts_down_without_a_closed_lid() {
+        for (ext, win) in [(2, "COUNTDOWN"), (0, "SUSPENDING")] {
+            let g = lid(false, ext, Claim::default(), win);
+            assert_edges(
+                &g,
+                &["q-open->policy", "policy->COUNTDOWN", "COUNTDOWN->t-sleep"],
+                &[
+                    "q-open->q-ext",
+                    "q-ext->policy",
+                    "q-ext->DOCKED",
+                    "DOCKED->policy",
+                ],
+            );
+            assert!(!node_active(&g, "q-ext"));
+            assert!(!node_active(&g, "DOCKED"));
+            assert!(node_active(&g, "t-sleep"));
+        }
+    }
+
+    #[test]
+    fn a_request_while_docked_counts_down_through_docked() {
+        let g = lid(true, 2, Claim::default(), "COUNTDOWN");
+        assert_edges(
+            &g,
+            &[
+                "q-open->q-ext",
+                "q-ext->DOCKED",
+                "DOCKED->policy",
+                "policy->COUNTDOWN",
+            ],
+            &["q-open->policy", "q-ext->policy"],
+        );
+        assert!(node_active(&g, "DOCKED"));
+    }
+
+    #[test]
+    fn a_request_under_a_claim_with_the_lid_open_defers() {
+        let g = lid(false, 2, held(), "DEFERRED");
+        assert_edges(
+            &g,
+            &["q-open->policy", "policy->t-defer"],
+            &["q-open->q-ext", "q-ext->policy", "policy->t-sleep"],
+        );
+        assert_eq!(edge_label(&g, "policy->t-defer"), "held & unlocked");
+    }
+
+    #[test]
+    fn a_charger_hold_is_named_as_the_reason_to_defer() {
+        for claim in [
+            Claim::default(),
+            Claim {
+                locked: true,
+                ..held()
+            },
+        ] {
+            let g = lid(true, 0, claim, "DEFERRED");
+            assert_edges(&g, &["q-ext->policy", "policy->t-defer"], &[]);
+            assert_eq!(edge_label(&g, "policy->t-defer"), "closed on charger");
+            let now = lid_now("DEFERRED", claim);
+            assert!(now.contains("lid-ac = defer"), "{now}");
+            assert!(!now.contains("keep-awake"), "{now}");
+        }
+    }
+
+    #[test]
+    fn a_charger_hold_is_not_held_awake_on_the_idle_ladder() {
+        let awake = idle_graph("", "idle", "unlocked", "ok", Claim::default(), "DEFERRED");
+        assert!(node_active(&awake, "AWAKE"));
+        assert!(!node_active(&awake, "HELD_AWAKE"));
+        let locked = Claim {
+            locked: true,
+            ..Claim::default()
+        };
+        let g = idle_graph("", "idle", "locked", "ok", locked, "DEFERRED");
+        assert!(node_active(&g, "LOCK"));
+        assert!(!node_active(&g, "HELD_AWAKE"));
+    }
+
+    #[test]
+    fn without_a_daemon_frame_the_lid_graph_is_dark() {
+        let g = lid(false, 2, held(), "");
+        for n in &g.nodes {
+            assert!(!n.active, "{} is lit", n.id);
+        }
+        for e in &g.edges {
+            assert!(!e.active, "{} is lit", e.id);
+            assert!(!e.pruned, "{} is pruned", e.id);
+        }
+    }
+
+    #[test]
+    fn lid_text_claims_no_fixed_grace_and_names_both_causes() {
+        for win in ["COUNTDOWN", "SUSPENDING"] {
+            let g = lid(false, 0, Claim::default(), win);
+            let texts = g
+                .nodes
+                .iter()
+                .map(|n| n.label.clone())
+                .chain(g.edges.iter().map(|e| e.label.clone()))
+                .chain([lid_now(win, Claim::default())]);
+            for text in texts {
+                assert!(!text.contains("30s"), "{text}");
+                assert!(!text.contains("lid action"), "{text}");
+            }
+        }
+        let now = idle_now("COUNTDOWN", Claim::default());
+        assert!(!now.contains("30s"), "{now}");
     }
 }
