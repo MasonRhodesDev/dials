@@ -14,7 +14,14 @@ const LOGIC_W: f32 = 200.0;
 const STATE_W: f32 = 148.0;
 const FX_W: f32 = 260.0;
 const ROW_H: f32 = 84.0;
-const GAP_Y: f32 = 16.0;
+const GAP_Y: f32 = 24.0;
+const PILL_H: f32 = 18.0;
+const PILL_LIFT: f32 = 15.0;
+const PILL_SIDE: f32 = 8.0;
+const ELBOW_JITTER: f32 = 12.0;
+const TRIANGLE_REACH: f32 = 7.0;
+const LANE_GAP: f32 = 24.0;
+const LANE_MARK_BACK: f32 = 36.0;
 
 const COL0: f32 = PAD;
 const COL1: f32 = COL0 + IN_W + GUTTER;
@@ -54,13 +61,42 @@ pub struct Node {
     pub active: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Spot {
+    Auto,
+    FirstRun,
+    LastRun,
+    LeftOfDrop,
+    RightOfDrop,
+}
+
+#[derive(Clone, Copy)]
+struct Anchor {
+    label: (f32, f32),
+    mark: (f32, f32),
+    lean: f32,
+}
+
+impl Anchor {
+    fn above(x: f32, y: f32) -> Self {
+        Anchor {
+            label: (x, y - PILL_LIFT),
+            mark: (x, y),
+            lean: 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
     pub id: String,
     pub commands: String,
     pub label: String,
-    pub mid_x: f32,
-    pub mid_y: f32,
+    pub label_x: f32,
+    pub label_y: f32,
+    pub mark_x: f32,
+    pub mark_y: f32,
+    lean: f32,
     pub active: bool,
     pub pruned: bool,
     pub slash: String,
@@ -323,6 +359,7 @@ pub fn lid_graph(
     let col_grace = col_policy + LOGIC_W + GUTTER;
     let col_term = col_grace + inter_w + GUTTER;
 
+    let low_row_h = ROW_H + 10.0;
     let mut nodes = Vec::new();
     stack_inputs(
         &mut nodes,
@@ -351,7 +388,7 @@ pub fn lid_graph(
         COL1,
         col_y(2, ROW_H),
         LOGIC_W,
-        ROW_H,
+        low_row_h,
         closed,
     ));
     nodes.push(node(
@@ -362,7 +399,7 @@ pub fn lid_graph(
         col_inter,
         col_y(2, ROW_H),
         inter_w,
-        ROW_H,
+        low_row_h,
         docked,
     ));
     nodes.push(node(
@@ -388,7 +425,7 @@ pub fn lid_graph(
         col_grace,
         col_y(2, ROW_H),
         inter_w,
-        ROW_H,
+        low_row_h,
         grace,
     ));
     nodes.push(node(
@@ -417,12 +454,13 @@ pub fn lid_graph(
     let mut edges = Vec::new();
     edges.push(ortho_h(&nodes, "lid", "q-open", known));
     edges.push(ortho_h(&nodes, "ext", "q-ext", closed));
-    edges.push(ortho_h(&nodes, "q-open", "policy", open));
+    edges.push(ortho_h_at(&nodes, "q-open", "policy", open, Spot::FirstRun));
     edges.push(ortho_v_spine(&nodes, "q-open", "q-ext", closed));
     edges.push(ortho_h(&nodes, "q-ext", "DOCKED", docked));
     edges.push(ortho_h(&nodes, "DOCKED", "policy", docked));
 
     let bottom = last_bottom(&nodes) + GAP_Y;
+    let second_lane = bottom + LANE_GAP;
     edges.push(ortho_bottom_lane(
         &nodes,
         "inh",
@@ -437,15 +475,33 @@ pub fn lid_graph(
         "q-ext",
         "policy",
         undocked,
-        COL2 - 32.0,
-        col_policy - GUTTER * 0.5 + 12.0,
-        bottom + 12.0,
+        COL1 + LOGIC_W + 10.0,
+        col_policy - GUTTER * 0.5 + ELBOW_JITTER,
+        second_lane,
     ));
 
     edges.push(ortho_h(&nodes, "policy", "t-defer", defer));
-    edges.push(ortho_h(&nodes, "policy", "t-sleep", sleep && !grace));
-    edges.push(ortho_h(&nodes, "policy", "COUNTDOWN", grace));
-    edges.push(ortho_h(&nodes, "COUNTDOWN", "t-sleep", grace));
+    edges.push(ortho_h_at(
+        &nodes,
+        "policy",
+        "t-sleep",
+        sleep && !grace,
+        Spot::LastRun,
+    ));
+    edges.push(ortho_h_at(
+        &nodes,
+        "policy",
+        "COUNTDOWN",
+        grace,
+        Spot::LeftOfDrop,
+    ));
+    edges.push(ortho_h_at(
+        &nodes,
+        "COUNTDOWN",
+        "t-sleep",
+        grace,
+        Spot::RightOfDrop,
+    ));
 
     label(&mut edges, "q-open->policy", "open");
     label(&mut edges, "q-open->q-ext", "closed");
@@ -469,7 +525,7 @@ pub fn lid_graph(
     );
 
     let mut graph = finish(nodes, edges);
-    graph.height = bottom + 12.0 + PAD;
+    graph.height = second_lane + PILL_H * 0.5 + PAD;
     graph
 }
 
@@ -572,7 +628,7 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
     let sig_lines = f32::from(u16::try_from(sig_lines).unwrap_or(u16::MAX));
     let sig_h = (36.0 + sig_lines * 18.0).max(IN_H);
     let logic_x = PAD + sig_w + GUTTER;
-    let match_x = logic_x + LOGIC_W + GUTTER;
+    let match_x = logic_x + LOGIC_W + GUTTER * 2.0;
     let action_x = match_x + STATE_W + 24.0 + GUTTER;
     nodes.push(node(
         "sig",
@@ -660,7 +716,16 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
     } else {
         let mut arms = Vec::new();
         for (id, _, _, selected) in matches {
-            edges.push(ortho_h(&nodes, "select", id, *selected));
+            let rank = find(&nodes, "select");
+            let elbow = rank.x + rank.w + 24.0;
+            edges.push(ortho_h_gutter(
+                &nodes,
+                "select",
+                id,
+                *selected,
+                elbow,
+                Spot::Auto,
+            ));
             edges.push(ortho_h(&nodes, id, &format!("fx-{id}"), *selected));
             let arm = format!("select->{id}");
             label(
@@ -813,29 +878,63 @@ fn find<'a>(nodes: &'a [Node], id: &str) -> &'a Node {
 /// that share the same column (Slint Path paint order alone is not enough for
 /// anti-aliased overlapping strokes).
 fn ortho_h(nodes: &[Node], from: &str, to: &str, active: bool) -> Edge {
+    ortho_h_at(nodes, from, to, active, Spot::Auto)
+}
+
+fn ortho_h_at(nodes: &[Node], from: &str, to: &str, active: bool, spot: Spot) -> Edge {
     let a = find(nodes, from);
     let b = find(nodes, to);
     let x0 = a.x + a.w;
     let x1 = b.x;
-    ortho_h_gutter(nodes, from, to, active, x0 + (x1 - x0) * 0.5)
+    ortho_h_gutter(nodes, from, to, active, x0 + (x1 - x0) * 0.5, spot)
 }
 
 /// Orthogonal left→right edge with an explicit elbow x (used when a wire
 /// skips a column, e.g. idle-inhibit → terminals).
-fn ortho_h_gutter(nodes: &[Node], from: &str, to: &str, active: bool, gutter_x: f32) -> Edge {
+fn ortho_h_gutter(
+    nodes: &[Node],
+    from: &str,
+    to: &str,
+    active: bool,
+    gutter_x: f32,
+    spot: Spot,
+) -> Edge {
     let a = find(nodes, from);
     let b = find(nodes, to);
     let x0 = a.x + a.w;
     let y0 = a.y + a.h * 0.5;
     let x1 = b.x;
     let y1 = b.y + b.h * 0.5;
-    let gutter = gutter_x + if active { 0.0 } else { 12.0 };
+    let gutter = gutter_x + if active { 0.0 } else { ELBOW_JITTER };
     let commands = if (y0 - y1).abs() < 0.5 {
         format!("M {x0:.1} {y0:.1} L {x1:.1} {y1:.1}")
     } else {
         format!("M {x0:.1} {y0:.1} L {gutter:.1} {y0:.1} L {gutter:.1} {y1:.1} L {x1:.1} {y1:.1}")
     };
-    edge(from, to, commands, gutter, (y0 + y1) * 0.5, active)
+    let straight = (y0 - y1).abs() < 0.5;
+    let end = if b.shape == "outcome" {
+        x1 - TRIANGLE_REACH
+    } else {
+        x1
+    };
+    let last_run = Anchor::above((gutter_x + ELBOW_JITTER + end) * 0.5, y1);
+    let drop = (gutter, (y0 + y1) * 0.5);
+    let anchor = match spot {
+        Spot::Auto if straight => Anchor::above((x0 + end) * 0.5, y0),
+        Spot::Auto | Spot::LastRun => last_run,
+        Spot::FirstRun => Anchor::above((x0 + gutter_x) * 0.5, y0),
+        Spot::LeftOfDrop => Anchor {
+            label: (gutter - PILL_SIDE, (a.y + a.h + y1) * 0.5),
+            mark: drop,
+            lean: -1.0,
+        },
+        Spot::RightOfDrop => Anchor {
+            label: (gutter + PILL_SIDE, drop.1),
+            mark: drop,
+            lean: 1.0,
+        },
+    };
+    edge(from, to, commands, anchor, active)
 }
 
 /// Long edge routed below every node. Separate departure, bottom, and
@@ -862,8 +961,11 @@ fn ortho_bottom_lane(
         format!(
             "M {x0:.1} {y0:.1} L {departure_x:.1} {y0:.1} L {departure_x:.1} {bottom_y:.1} L {arrival_x:.1} {bottom_y:.1} L {arrival_x:.1} {y1:.1} L {x1:.1} {y1:.1}"
         ),
-        departure_x,
-        (y0 + bottom_y) * 0.5,
+        Anchor {
+            label: ((departure_x + arrival_x) * 0.5, bottom_y),
+            mark: ((departure_x + arrival_x) * 0.5 - LANE_MARK_BACK, bottom_y),
+            lean: 0.0,
+        },
         active,
     )
 }
@@ -880,16 +982,25 @@ fn ortho_v_spine(nodes: &[Node], from: &str, to: &str, active: bool) -> Edge {
     let x_b = b.x;
     let commands =
         format!("M {x_a:.1} {y0:.1} L {x:.1} {y0:.1} L {x:.1} {y1:.1} L {x_b:.1} {y1:.1}");
-    edge(from, to, commands, x - 16.0, (y0 + y1) * 0.5, active)
+    let mid = (y0 + y1) * 0.5;
+    let anchor = Anchor {
+        label: (x + PILL_SIDE + 2.0, mid),
+        mark: (x, mid),
+        lean: 1.0,
+    };
+    edge(from, to, commands, anchor, active)
 }
 
-fn edge(from: &str, to: &str, commands: String, mid_x: f32, mid_y: f32, active: bool) -> Edge {
+fn edge(from: &str, to: &str, commands: String, anchor: Anchor, active: bool) -> Edge {
     Edge {
         id: format!("{from}->{to}"),
         commands,
         label: String::new(),
-        mid_x,
-        mid_y,
+        label_x: anchor.label.0,
+        label_y: anchor.label.1,
+        mark_x: anchor.mark.0,
+        mark_y: anchor.mark.1,
+        lean: anchor.lean,
         active,
         pruned: false,
         slash: String::new(),
@@ -899,13 +1010,13 @@ fn edge(from: &str, to: &str, commands: String, mid_x: f32, mid_y: f32, active: 
 fn slash_marks(x: f32, y: f32) -> String {
     format!(
         "M {:.1} {:.1} L {:.1} {:.1} M {:.1} {:.1} L {:.1} {:.1}",
-        x - 4.0,
+        x - 6.5,
         y + 6.0,
-        x + 1.0,
+        x + 1.5,
         y - 6.0,
-        x + 3.0,
+        x - 1.5,
         y + 6.0,
-        x + 8.0,
+        x + 6.5,
         y - 6.0,
     )
 }
@@ -913,7 +1024,12 @@ fn slash_marks(x: f32, y: f32) -> String {
 fn label(edges: &mut [Edge], id: &str, text: &str) {
     if let Some(e) = edges.iter_mut().find(|e| e.id == id) {
         e.label = text.into();
+        e.label_x += e.lean * pill_width(text) * 0.5;
     }
+}
+
+fn pill_width(text: &str) -> f32 {
+    f32::from(u16::try_from(text.chars().count()).unwrap_or(0)) * 7.0 + 6.0
 }
 
 fn prune_arms(edges: &mut [Edge], evaluated: bool, ids: &[&str]) {
@@ -923,7 +1039,7 @@ fn prune_arms(edges: &mut [Edge], evaluated: bool, ids: &[&str]) {
     for id in ids {
         if let Some(e) = edges.iter_mut().find(|e| e.id == *id && !e.active) {
             e.pruned = true;
-            e.slash = slash_marks(e.mid_x, e.mid_y);
+            e.slash = slash_marks(e.mark_x, e.mark_y);
         }
     }
 }
@@ -1744,5 +1860,206 @@ mod tests {
         }
         let now = idle_now("COUNTDOWN", Claim::default());
         assert!(!now.contains("30s"), "{now}");
+    }
+
+    #[derive(Clone, Copy)]
+    struct Rect {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+    }
+
+    impl Rect {
+        fn overlaps(self, o: Rect) -> bool {
+            self.x0 < o.x1 && o.x0 < self.x1 && self.y0 < o.y1 && o.y0 < self.y1
+        }
+
+        fn holds(self, x: f32, y: f32) -> bool {
+            x > self.x0 && x < self.x1 && y > self.y0 && y < self.y1
+        }
+    }
+
+    fn every_graph_state() -> Vec<(String, Graph)> {
+        let claims = [
+            Claim::default(),
+            held(),
+            Claim {
+                locked: true,
+                ..held()
+            },
+        ];
+        let wins = [
+            "",
+            "LID_OPEN",
+            "DOCKED",
+            "DEFERRED",
+            "COUNTDOWN",
+            "SUSPENDING",
+        ];
+        let mut all = Vec::new();
+        for win in wins {
+            for claim in claims {
+                for lid_closed in [false, true] {
+                    for ext in [0, 2] {
+                        all.push((
+                            format!("lid {win} closed={lid_closed} ext={ext} {claim:?}"),
+                            lid(lid_closed, ext, claim, win),
+                        ));
+                    }
+                }
+                all.push((
+                    format!("idle {win} {claim:?}"),
+                    idle_graph("", "claim", "lock", "bat", claim, win),
+                ));
+            }
+        }
+        for base in ["", "docked-ac", "ac", "battery-low", "battery"] {
+            all.push((
+                format!("power {base}"),
+                power_graph(
+                    "ac",
+                    "ext",
+                    "bat",
+                    &PowerPolicy::default(),
+                    "balanced",
+                    false,
+                    base,
+                ),
+            ));
+        }
+        for count in 0..4 {
+            for winner in 0..count.max(1) {
+                let matches: Vec<_> = (0..count)
+                    .map(|i| {
+                        (
+                            format!("m{i}"),
+                            "match".to_string(),
+                            "profile".to_string(),
+                            i == winner,
+                        )
+                    })
+                    .collect();
+                all.push((
+                    format!("display {count} winner={winner}"),
+                    display_graph("Dell\nDell", &matches),
+                ));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn edge_labels_stay_clear_of_boxes_labels_and_marks() {
+        let mut faults = Vec::new();
+        for (name, g) in every_graph_state() {
+            let mut boxes = Vec::new();
+            for n in &g.nodes {
+                boxes.push((
+                    n.id.clone(),
+                    Rect {
+                        x0: n.x,
+                        y0: n.y,
+                        x1: n.x + n.w,
+                        y1: n.y + n.h,
+                    },
+                ));
+                if n.shape == "outcome" {
+                    let cy = n.y + n.h * 0.5;
+                    boxes.push((
+                        format!("triangle of {}", n.id),
+                        Rect {
+                            x0: n.x - 5.0,
+                            y0: cy - 6.0,
+                            x1: n.x + 6.0,
+                            y1: cy + 6.0,
+                        },
+                    ));
+                }
+            }
+            let pills: Vec<_> = g
+                .edges
+                .iter()
+                .filter(|e| !e.label.is_empty())
+                .map(|e| {
+                    let half_w = pill_width(&e.label) * 0.5;
+                    let rect = Rect {
+                        x0: e.label_x - half_w,
+                        y0: e.label_y - PILL_H * 0.5,
+                        x1: e.label_x + half_w,
+                        y1: e.label_y + PILL_H * 0.5,
+                    };
+                    (e.id.clone(), rect)
+                })
+                .collect();
+            for (i, (id, pill)) in pills.iter().enumerate() {
+                if pill.x0 < 0.0 || pill.y0 < 0.0 || pill.x1 > g.width || pill.y1 > g.height {
+                    faults.push(format!("{name}: {id} label leaves the canvas"));
+                }
+                for (other, rect) in boxes.iter().chain(&pills[i + 1..]) {
+                    if pill.overlaps(*rect) {
+                        faults.push(format!("{name}: {id} label covers {other}"));
+                    }
+                }
+                for e in &g.edges {
+                    if (e.pruned || e.id == *id) && pill.holds(e.mark_x, e.mark_y) {
+                        faults.push(format!("{name}: {id} label covers the mark of {}", e.id));
+                    }
+                }
+            }
+        }
+        faults.sort();
+        faults.dedup();
+        assert!(
+            faults.is_empty(),
+            "{}: {:#?}",
+            faults.len(),
+            &faults[..faults.len().min(30)]
+        );
+    }
+
+    fn segments(commands: &str) -> Vec<Rect> {
+        let numbers: Vec<f32> = commands
+            .split_whitespace()
+            .filter_map(|t| t.parse().ok())
+            .collect();
+        let points: Vec<_> = numbers.chunks(2).map(|p| (p[0], p[1])).collect();
+        points
+            .windows(2)
+            .map(|w| Rect {
+                x0: w[0].0.min(w[1].0),
+                y0: w[0].1.min(w[1].1),
+                x1: w[0].0.max(w[1].0),
+                y1: w[0].1.max(w[1].1),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn prune_slashes_never_cross_a_lit_wire() {
+        let mut faults = Vec::new();
+        for (name, g) in every_graph_state() {
+            for pruned in g.edges.iter().filter(|e| e.pruned) {
+                let slash = Rect {
+                    x0: pruned.mark_x - 6.5,
+                    y0: pruned.mark_y - 6.0,
+                    x1: pruned.mark_x + 6.5,
+                    y1: pruned.mark_y + 6.0,
+                };
+                for lit in g.edges.iter().filter(|e| e.active) {
+                    if segments(&lit.commands).iter().any(|s| slash.overlaps(*s)) {
+                        faults.push(format!("{name}: {} slashes cross {}", pruned.id, lit.id));
+                    }
+                }
+            }
+        }
+        faults.sort();
+        faults.dedup();
+        assert!(
+            faults.is_empty(),
+            "{}: {:#?}",
+            faults.len(),
+            &faults[..faults.len().min(30)]
+        );
     }
 }

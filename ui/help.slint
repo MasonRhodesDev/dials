@@ -20,8 +20,8 @@ export struct HelpEdge {
     id: string,
     commands: string,
     label: string,
-    mid-x: float,
-    mid-y: float,
+    label-x: float,
+    label-y: float,
     active: bool,
     pruned: bool,
     slash: string,
@@ -124,10 +124,10 @@ export component HelpGraph inherits VerticalLayout {
             animate background { duration: 180ms; }
 
             if n.shape == "input": Rectangle {
-                x: 0;
-                y: 2px;
+                x: 4px;
+                y: Theme.radius-md;
                 width: 3px;
-                height: parent.height - 4px;
+                height: parent.height - 2 * Theme.radius-md;
                 background: Theme.tertiary;
             }
             if n.shape == "outcome": Path {
@@ -171,8 +171,8 @@ export component HelpGraph inherits VerticalLayout {
 
         for e in root.muted-edges: Rectangle {
             if e.label != "": Rectangle {
-                x: e.mid-x * 1px;
-                y: e.mid-y * 1px - 9px;
+                x: e.label-x * 1px - self.width / 2;
+                y: e.label-y * 1px - self.height / 2;
                 width: muted-lbl.preferred-width + 6px;
                 height: muted-lbl.preferred-height + 2px;
                 background: Theme.panel-bg;
@@ -188,8 +188,8 @@ export component HelpGraph inherits VerticalLayout {
         }
         for e in root.lit-edges: Rectangle {
             if e.label != "": Rectangle {
-                x: e.mid-x * 1px;
-                y: e.mid-y * 1px - 9px;
+                x: e.label-x * 1px - self.width / 2;
+                y: e.label-y * 1px - self.height / 2;
                 width: lit-lbl.preferred-width + 6px;
                 height: lit-lbl.preferred-height + 2px;
                 background: Theme.panel-bg;
@@ -273,10 +273,10 @@ export component HelpLegend inherits VerticalLayout {
                 border-color: Theme.border;
                 background: Theme.tile-bg;
                 Rectangle {
-                    x: 0;
-                    y: 2px;
+                    x: 3px;
+                    y: 4px;
                     width: 3px;
-                    height: parent.height - 4px;
+                    height: parent.height - 8px;
                     background: Theme.tertiary;
                 }
             }
