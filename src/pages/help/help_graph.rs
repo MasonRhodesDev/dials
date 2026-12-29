@@ -37,6 +37,7 @@ struct Step {
     fx_id: &'static str,
     fx_label: String,
     taken: bool,
+    proven: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +60,36 @@ pub struct Node {
     pub w: f32,
     pub h: f32,
     pub active: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Lid {
+    pub closed: bool,
+    pub externals: u32,
+    pub on_ac: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeferReason {
+    Claim,
+    Charger,
+    Unproven,
+}
+
+fn defer_reason(lid: Lid, claim: Claim) -> DeferReason {
+    if claim.defers() {
+        DeferReason::Claim
+    } else if lid.closed && lid.externals == 0 && lid.on_ac {
+        DeferReason::Charger
+    } else {
+        DeferReason::Unproven
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Exclusive,
+    Sequence,
 }
 
 #[derive(Clone, Copy)]
@@ -146,7 +177,7 @@ impl Claim {
     }
 }
 
-pub fn lid_now(win: &str, claim: Claim) -> String {
+pub fn lid_now(win: &str, lid: Lid, claim: Claim) -> String {
     let note = claim.revoked_note();
     match win {
         "LID_OPEN" => {
@@ -163,10 +194,15 @@ pub fn lid_now(win: &str, claim: Claim) -> String {
                 format!("Now: docked — lid ignored; idle/sleep{note}.")
             }
         }
-        "DEFERRED" if !claim.defers() => {
-            "Now: defer/awake. Lid closed on the charger (lid-ac = defer).".into()
-        }
-        "DEFERRED" => "Now: defer/awake — keep-awake held on an unlocked machine.".into(),
+        "DEFERRED" => match defer_reason(lid, claim) {
+            DeferReason::Claim => {
+                "Now: defer/awake with keep-awake held on an unlocked machine.".into()
+            }
+            DeferReason::Charger => {
+                "Now: defer/awake. Lid closed on the charger (lid-ac = defer).".into()
+            }
+            DeferReason::Unproven => "Now: defer/awake.".into(),
+        },
         "COUNTDOWN" => "Now: idle/sleep. Grace period, then lock and suspend.".into(),
         "SUSPENDING" => "Now: idle/sleep — locking and suspending.".into(),
         "" => "Now: waiting for hyprstate daemon…".into(),
@@ -178,14 +214,14 @@ pub fn lid_now(win: &str, claim: Claim) -> String {
 pub fn idle_now(win: &str, claim: Claim) -> String {
     match lit_ladder_node(win, claim) {
         "" => "Now: waiting for hyprstate daemon…".into(),
-        "AWAKE" => "Now: awake — no keep-awake needed (WARN not yet reported separately).".into(),
+        "AWAKE" => "Now: awake (WARN not yet reported separately).".into(),
         "HELD_AWAKE" => "Now: held awake — a keep-awake claim is deferring the 180s lock.".into(),
         "LOCK" => {
             "Now: locked — claims no longer count; blank follows at 30s (BLANK not yet reported \
              separately)."
                 .into()
         }
-        "GRACE" => "Now: grace period. Locker proven live, then suspend.".into(),
+        "GRACE" => "Now: grace period, then lock and suspend.".into(),
         "SUSPEND" => "Now: suspending.".into(),
         other => format!("Now: {other}"),
     }
@@ -234,10 +270,12 @@ pub fn idle_graph(
         fx_id,
         fx_label: fx.to_string(),
         taken: lit == state_id,
+        proven: lit == state_id && matches!(state_id, "HELD_AWAKE" | "SUSPEND"),
     };
     cascade(
+        Reading::Sequence,
         &[
-            ("idle", "input idle", idle_body, !win.is_empty()),
+            ("idle", "input idle", idle_body, false),
             ("claim", "keep-awake", claim_body, claim.inhibitor),
             ("lock", "session", lock_body, claim.locked),
             ("bat", "battery", bat_body, claim.battery_low),
@@ -295,7 +333,7 @@ pub fn idle_graph(
                 "idle 900s total",
                 "GRACE",
                 "fx-grace",
-                "30s grace, locker proven live.\nBattery-low self-requests it\npast the claim.",
+                "30s for a request, lid-grace\nfor a lid close. Battery-low\nrequests it past the claim.",
             ),
             step(
                 "q-suspend",
@@ -332,8 +370,7 @@ pub fn display_now(active: &str) -> String {
 /// `claim` is the live keep-awake claim plus the bits that revoke it.
 pub fn lid_graph(
     lid_body: &str,
-    lid_closed: bool,
-    ext_mon_count: u32,
+    lid: Lid,
     ext_body: &str,
     inh_body: &str,
     claim: Claim,
@@ -341,9 +378,9 @@ pub fn lid_graph(
 ) -> Graph {
     let defers = claim.defers();
     let known = !win.is_empty();
-    let open = known && !lid_closed;
-    let closed = known && lid_closed;
-    let docked = closed && ext_mon_count >= 1;
+    let open = known && !lid.closed;
+    let closed = known && lid.closed;
+    let docked = closed && lid.externals >= 1;
     let undocked = closed && !docked;
     let resting = win == "LID_OPEN" || win == "DOCKED";
     let deferred = win == "DEFERRED";
@@ -365,7 +402,7 @@ pub fn lid_graph(
         &mut nodes,
         &[
             ("lid", "lid", lid_body, known),
-            ("ext", "ext", ext_body, known && ext_mon_count >= 1),
+            ("ext", "ext", ext_body, known && lid.externals >= 1),
             ("inh", "keep-awake", inh_body, known && claim.inhibitor),
         ],
     );
@@ -507,22 +544,23 @@ pub fn lid_graph(
     label(&mut edges, "q-open->q-ext", "closed");
     label(&mut edges, "q-ext->DOCKED", "≥ 1 ext");
     label(&mut edges, "q-ext->policy", "0 ext");
-    let defer_reason = if deferred && !defers {
-        "closed on charger"
-    } else {
-        "held & unlocked"
+    let defer_label = match defer_reason(lid, claim) {
+        DeferReason::Charger if deferred => "closed on charger",
+        DeferReason::Unproven if deferred => "deferred",
+        _ => "held & unlocked",
     };
-    label(&mut edges, "policy->t-defer", defer_reason);
+    label(&mut edges, "policy->t-defer", defer_label);
     label(&mut edges, "policy->t-sleep", "otherwise");
-    label(&mut edges, "policy->COUNTDOWN", "suspend due");
-    label(&mut edges, "COUNTDOWN->t-sleep", "elapsed");
+    label(&mut edges, "policy->COUNTDOWN", "to suspend");
+    label(&mut edges, "COUNTDOWN->t-sleep", "then");
     prune_arms(&mut edges, known, &["q-open->policy", "q-open->q-ext"]);
     prune_arms(&mut edges, closed, &["q-ext->DOCKED", "q-ext->policy"]);
     prune_arms(
         &mut edges,
         defer || sleep,
-        &["policy->t-defer", "policy->t-sleep", "policy->COUNTDOWN"],
+        &["policy->t-sleep", "policy->COUNTDOWN"],
     );
+    prune_arms(&mut edges, sleep && !defers, &["policy->t-defer"]);
 
     let mut graph = finish(nodes, edges);
     graph.height = second_lane + PILL_H * 0.5 + PAD;
@@ -548,10 +586,11 @@ pub fn power_graph(
     };
     let would = |b: BaseState| format!("Would map to {}", policy.for_base(b).as_str());
     cascade(
+        Reading::Exclusive,
         &[
-            ("ac", "ac", ac_body, true),
-            ("ext", "ext", ext_body, true),
-            ("bat", "battery", bat_body, true),
+            ("ac", "ac", ac_body, !win.is_empty()),
+            ("ext", "ext", ext_body, !win.is_empty()),
+            ("bat", "battery", bat_body, !win.is_empty()),
         ],
         &[
             ("ac", "q-dock"),
@@ -573,6 +612,7 @@ pub fn power_graph(
                     would(BaseState::DockedAc)
                 },
                 taken: win == "docked-ac",
+                proven: win == "docked-ac",
             },
             Step {
                 q_id: "q-ac",
@@ -587,6 +627,7 @@ pub fn power_graph(
                     would(BaseState::Ac)
                 },
                 taken: win == "ac",
+                proven: win == "ac",
             },
             Step {
                 q_id: "q-low",
@@ -601,6 +642,7 @@ pub fn power_graph(
                     would(BaseState::BatteryLow)
                 },
                 taken: win == "battery-low",
+                proven: win == "battery-low",
             },
             Step {
                 q_id: "q-bat",
@@ -615,14 +657,20 @@ pub fn power_graph(
                     would(BaseState::Battery)
                 },
                 taken: win == "battery",
+                proven: win == "battery",
             },
         ],
     )
 }
 
 /// `matches`: (id, caption, label, selected) already lit from daemon active_profile.
-pub fn display_graph(signature_body: &str, matches: &[(String, String, String, bool)]) -> Graph {
+pub fn display_graph(
+    signature_body: &str,
+    matches: &[(String, String, String, bool)],
+    top_ranked: bool,
+) -> Graph {
     let decided = matches.iter().any(|(_, _, _, selected)| *selected);
+    let ranked = decided && top_ranked;
     let mut nodes = Vec::new();
     let sig_w = 280.0;
     let sig_lines = signature_body.lines().count().max(1);
@@ -651,7 +699,7 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
         PAD,
         LOGIC_W,
         ROW_H,
-        true,
+        ranked,
     ));
     if matches.is_empty() {
         nodes.push(node(
@@ -663,7 +711,7 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
             PAD,
             STATE_W,
             ROW_H,
-            true,
+            false,
         ));
         nodes.push(node(
             "fx-none",
@@ -674,14 +722,18 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
             PAD,
             FX_W,
             ROW_H,
-            true,
+            false,
         ));
     } else {
         for (i, (id, caption, label, selected)) in matches.iter().enumerate() {
             let y = col_y(i, ROW_H);
             nodes.push(node(
                 id,
-                if decided { caption } else { "matches" },
+                if ranked || *selected {
+                    caption
+                } else {
+                    "matches"
+                },
                 label,
                 "out",
                 match_x,
@@ -711,11 +763,10 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
     }
 
     let mut edges = Vec::new();
-    edges.push(ortho_h(&nodes, "sig", "select", true));
+    edges.push(ortho_h(&nodes, "sig", "select", ranked));
     if matches.is_empty() {
-        edges.push(ortho_h(&nodes, "select", "none", true));
-        edges.push(ortho_h(&nodes, "none", "fx-none", true));
-        label(&mut edges, "select->none", "no fit");
+        edges.push(ortho_h(&nodes, "select", "none", false));
+        edges.push(ortho_h(&nodes, "none", "fx-none", false));
     } else {
         let mut arms = Vec::new();
         for (id, _, _, selected) in matches {
@@ -731,19 +782,23 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
             ));
             edges.push(ortho_h(&nodes, id, &format!("fx-{id}"), *selected));
             let arm = format!("select->{id}");
-            if decided {
-                let reason = if *selected { "top rank" } else { "outranked" };
-                label(&mut edges, &arm, reason);
-            }
+            let standing = match (*selected, ranked) {
+                (true, true) => "top rank",
+                (true, false) => "applied",
+                (false, true) => "outranked",
+                (false, _) => "",
+            };
+            label(&mut edges, &arm, standing);
             arms.push(arm);
         }
         let arm_refs: Vec<&str> = arms.iter().map(String::as_str).collect();
-        prune_arms(&mut edges, decided, &arm_refs);
+        prune_arms(&mut edges, ranked, &arm_refs);
     }
     finish(nodes, edges)
 }
 
 fn cascade(
+    reading: Reading,
     inputs: &[(&str, &str, &str, bool)],
     input_wires: &[(&str, &str)],
     steps: &[Step],
@@ -762,7 +817,7 @@ fn cascade(
             y,
             LOGIC_W,
             ROW_H,
-            step.taken,
+            step.proven,
         ));
         nodes.push(node(
             step.state_id,
@@ -789,24 +844,25 @@ fn cascade(
     }
 
     let mut edges = Vec::new();
-    // Input → question: structural muted unless that question was evaluated
-    // (index <= winner) so dead arcs don't light up like a lit path.
     for (from, to) in input_wires {
         let q_idx = steps.iter().position(|s| s.q_id == *to);
         let evaluated = match (win, q_idx) {
-            (Some(w), Some(q)) => q <= w,
+            (Some(w), Some(q)) if reading == Reading::Exclusive => q <= w,
+            (Some(w), Some(q)) => q == w && steps[q].proven,
             _ => false,
         };
         edges.push(ortho_h(&nodes, from, to, evaluated));
     }
     for (i, step) in steps.iter().enumerate() {
-        edges.push(ortho_h(&nodes, step.q_id, step.state_id, step.taken));
+        edges.push(ortho_h(&nodes, step.q_id, step.state_id, step.proven));
         edges.push(ortho_h(&nodes, step.state_id, step.fx_id, step.taken));
         if let Some(next) = steps.get(i + 1) {
-            // Fallthrough spine: lit when the winner is below this step.
-            let fell = win.is_some_and(|w| w > i);
+            let fell = reading == Reading::Exclusive && win.is_some_and(|w| w > i);
             edges.push(ortho_v_spine(&nodes, step.q_id, next.q_id, fell));
         }
+    }
+    if reading == Reading::Sequence {
+        return finish(nodes, edges);
     }
     for (i, step) in steps.iter().enumerate() {
         let match_arm = format!("{}->{}", step.q_id, step.state_id);
@@ -1067,6 +1123,14 @@ mod tests {
 
     /// A keep-awake claim on an unlocked machine off the battery-low floor:
     /// the only shape that actually defers anything.
+    fn lid_at(closed: bool, externals: u32) -> Lid {
+        Lid {
+            closed,
+            externals,
+            on_ac: true,
+        }
+    }
+
     fn held() -> Claim {
         Claim {
             inhibitor: true,
@@ -1134,8 +1198,7 @@ mod tests {
     fn lid_tree_has_exactly_two_terminals() {
         let g = lid_graph(
             "open",
-            false,
-            0,
+            lid_at(false, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1169,8 +1232,7 @@ mod tests {
     fn lid_lights_from_daemon_win() {
         let g = lid_graph(
             "closed · logind",
-            true,
-            0,
+            lid_at(true, 0),
             "0 externals",
             "idle · none",
             Claim::default(),
@@ -1194,8 +1256,7 @@ mod tests {
     fn lid_edges_are_orthogonal() {
         let g = lid_graph(
             "closed",
-            true,
-            0,
+            lid_at(true, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1211,7 +1272,14 @@ mod tests {
 
     #[test]
     fn lid_deferred_from_daemon() {
-        let g = lid_graph("closed", true, 0, "0 externals", "held", held(), "DEFERRED");
+        let g = lid_graph(
+            "closed",
+            lid_at(true, 0),
+            "0 externals",
+            "held",
+            held(),
+            "DEFERRED",
+        );
         assert!(node_active(&g, "t-defer"));
         assert!(edge_active(&g, "inh->policy"));
         assert!(edge_active(&g, "q-ext->policy"));
@@ -1224,8 +1292,7 @@ mod tests {
     fn lid_open_inhibit_lights_defer_awake() {
         let g = lid_graph(
             "open · daemon",
-            false,
-            2,
+            lid_at(false, 2),
             "2 externals",
             "held · daemon",
             held(),
@@ -1246,8 +1313,7 @@ mod tests {
     fn lid_open_no_inhibit_lights_idle_sleep() {
         let g = lid_graph(
             "open",
-            false,
-            0,
+            lid_at(false, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1263,7 +1329,14 @@ mod tests {
 
     #[test]
     fn lid_docked_is_intermediate_then_idle_terminal() {
-        let g = lid_graph("closed", true, 2, "2 externals", "held", held(), "DOCKED");
+        let g = lid_graph(
+            "closed",
+            lid_at(true, 2),
+            "2 externals",
+            "held",
+            held(),
+            "DOCKED",
+        );
         assert!(node_active(&g, "DOCKED"));
         assert!(node_active(&g, "t-defer"));
         assert!(edge_active(&g, "q-ext->DOCKED"));
@@ -1279,8 +1352,7 @@ mod tests {
     fn lid_suspending_keeps_grace_then_idle_sleep() {
         let g = lid_graph(
             "closed",
-            true,
-            0,
+            lid_at(true, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1300,8 +1372,7 @@ mod tests {
     fn edges_dock_to_node_borders() {
         let g = lid_graph(
             "open",
-            false,
-            0,
+            lid_at(false, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1324,10 +1395,10 @@ mod tests {
 
     #[test]
     fn lid_now_matches_lit_terminal() {
-        assert!(lid_now("LID_OPEN", held()).contains("defer/awake"));
-        assert!(lid_now("LID_OPEN", Claim::default()).contains("idle/sleep"));
-        assert!(lid_now("DOCKED", Claim::default()).contains("idle/sleep"));
-        assert!(lid_now("DEFERRED", held()).contains("defer/awake"));
+        assert!(lid_now("LID_OPEN", lid_at(true, 0), held()).contains("defer/awake"));
+        assert!(lid_now("LID_OPEN", lid_at(true, 0), Claim::default()).contains("idle/sleep"));
+        assert!(lid_now("DOCKED", lid_at(true, 0), Claim::default()).contains("idle/sleep"));
+        assert!(lid_now("DEFERRED", lid_at(true, 0), held()).contains("defer/awake"));
     }
 
     #[test]
@@ -1354,7 +1425,14 @@ mod tests {
 
     #[test]
     fn lid_resolve_text_states_the_decided_model() {
-        let g = lid_graph("open", false, 0, "0 externals", "held", held(), "LID_OPEN");
+        let g = lid_graph(
+            "open",
+            lid_at(false, 0),
+            "0 externals",
+            "held",
+            held(),
+            "LID_OPEN",
+        );
         let policy = g.nodes.iter().find(|n| n.id == "policy").unwrap();
         assert!(
             policy.label.contains("held & unlocked → defer"),
@@ -1384,10 +1462,17 @@ mod tests {
             locked: true,
             ..held()
         };
-        let g = lid_graph("open", false, 0, "0 externals", "held", claim, "LID_OPEN");
+        let g = lid_graph(
+            "open",
+            lid_at(false, 0),
+            "0 externals",
+            "held",
+            claim,
+            "LID_OPEN",
+        );
         assert!(node_active(&g, "t-sleep"));
         assert!(!node_active(&g, "t-defer"));
-        assert!(lid_now("LID_OPEN", claim).contains("ended at the lock"));
+        assert!(lid_now("LID_OPEN", lid_at(true, 0), claim).contains("ended at the lock"));
     }
 
     #[test]
@@ -1396,10 +1481,17 @@ mod tests {
             battery_low: true,
             ..held()
         };
-        let g = lid_graph("closed", true, 2, "2 externals", "held", claim, "DOCKED");
+        let g = lid_graph(
+            "closed",
+            lid_at(true, 2),
+            "2 externals",
+            "held",
+            claim,
+            "DOCKED",
+        );
         assert!(node_active(&g, "t-sleep"));
         assert!(!node_active(&g, "t-defer"));
-        assert!(lid_now("DOCKED", claim).contains("overridden by battery-low"));
+        assert!(lid_now("DOCKED", lid_at(true, 0), claim).contains("overridden by battery-low"));
     }
 
     #[test]
@@ -1571,7 +1663,7 @@ mod tests {
                 false,
             ),
         ];
-        let g = display_graph("Dell · BOE", &matches);
+        let g = display_graph("Dell · BOE", &matches, true);
         assert!(node_active(&g, "m0"));
         assert!(!node_active(&g, "m1"));
         assert!(node_active(&g, "fx-m0"));
@@ -1586,7 +1678,14 @@ mod tests {
 
     #[test]
     fn shapes_follow_decision_tree_convention() {
-        let g = lid_graph("open", false, 2, "2 externals", "held", held(), "DOCKED");
+        let g = lid_graph(
+            "open",
+            lid_at(false, 2),
+            "2 externals",
+            "held",
+            held(),
+            "DOCKED",
+        );
         for id in ["q-open", "q-ext", "policy"] {
             assert_eq!(node_shape(&g, id), "decision", "{id} is a decision");
         }
@@ -1621,7 +1720,11 @@ mod tests {
         assert_eq!(node_shape(&idle, "fx-held-awake"), "effect");
         assert_eq!(node_shape(&idle, "idle"), "input");
 
-        let d = display_graph("Dell", &[("m0".into(), "sel".into(), "x".into(), true)]);
+        let d = display_graph(
+            "Dell",
+            &[("m0".into(), "sel".into(), "x".into(), true)],
+            true,
+        );
         assert_eq!(node_shape(&d, "sig"), "input");
         assert_eq!(node_shape(&d, "select"), "decision");
         assert_eq!(node_shape(&d, "m0"), "outcome");
@@ -1630,15 +1733,22 @@ mod tests {
 
     #[test]
     fn branch_labels_carry_the_condition_not_the_effect() {
-        let g = lid_graph("open", false, 2, "2 externals", "held", held(), "DOCKED");
+        let g = lid_graph(
+            "open",
+            lid_at(false, 2),
+            "2 externals",
+            "held",
+            held(),
+            "DOCKED",
+        );
         assert_eq!(edge_label(&g, "q-open->policy"), "open");
         assert_eq!(edge_label(&g, "q-open->q-ext"), "closed");
         assert_eq!(edge_label(&g, "q-ext->DOCKED"), "≥ 1 ext");
         assert_eq!(edge_label(&g, "q-ext->policy"), "0 ext");
         assert_eq!(edge_label(&g, "policy->t-defer"), "held & unlocked");
         assert_eq!(edge_label(&g, "policy->t-sleep"), "otherwise");
-        assert_eq!(edge_label(&g, "policy->COUNTDOWN"), "suspend due");
-        assert_eq!(edge_label(&g, "COUNTDOWN->t-sleep"), "elapsed");
+        assert_eq!(edge_label(&g, "policy->COUNTDOWN"), "to suspend");
+        assert_eq!(edge_label(&g, "COUNTDOWN->t-sleep"), "then");
 
         let p = power_graph(
             "plugged",
@@ -1702,8 +1812,7 @@ mod tests {
 
         let open = lid_graph(
             "open",
-            false,
-            0,
+            lid_at(false, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1737,6 +1846,7 @@ mod tests {
         let g = display_graph(
             "Dell",
             &crate::hyprstate::telemetry::display_rows(&local, ""),
+            false,
         );
         for row in ["m0", "m1"] {
             let arm = format!("select->{row}");
@@ -1753,8 +1863,7 @@ mod tests {
     fn a_state_that_decides_nothing_slashes_no_outcome() {
         let lid = lid_graph(
             "open",
-            false,
-            0,
+            lid_at(false, 0),
             "0 externals",
             "idle",
             Claim::default(),
@@ -1776,6 +1885,7 @@ mod tests {
         let g = display_graph(
             "Dell Inc. DELL S3422DWG HSRRT563\nDell Inc. DELL S2721QS 6VSGM43",
             &[],
+            false,
         );
         let sig = g.nodes.iter().find(|n| n.id == "sig").unwrap();
         let rank = g.nodes.iter().find(|n| n.id == "select").unwrap();
@@ -1785,7 +1895,7 @@ mod tests {
     }
 
     fn lid(lid_closed: bool, ext: u32, claim: Claim, win: &str) -> Graph {
-        lid_graph("lid", lid_closed, ext, "ext", "claim", claim, win)
+        lid_graph("lid", lid_at(lid_closed, ext), "ext", "claim", claim, win)
     }
 
     fn assert_edges(g: &Graph, lit: &[&str], unlit: &[&str]) {
@@ -1856,7 +1966,7 @@ mod tests {
             let g = lid(true, 0, claim, "DEFERRED");
             assert_edges(&g, &["q-ext->policy", "policy->t-defer"], &[]);
             assert_eq!(edge_label(&g, "policy->t-defer"), "closed on charger");
-            let now = lid_now("DEFERRED", claim);
+            let now = lid_now("DEFERRED", lid_at(true, 0), claim);
             assert!(now.contains("lid-ac = defer"), "{now}");
             assert!(!now.contains("keep-awake"), "{now}");
         }
@@ -1897,7 +2007,7 @@ mod tests {
                 .iter()
                 .map(|n| n.label.clone())
                 .chain(g.edges.iter().map(|e| e.label.clone()))
-                .chain([lid_now(win, Claim::default())]);
+                .chain([lid_now(win, lid_at(true, 0), Claim::default())]);
             for text in texts {
                 assert!(!text.contains("30s"), "{text}");
                 assert!(!text.contains("lid action"), "{text}");
@@ -1905,6 +2015,163 @@ mod tests {
         }
         let now = idle_now("COUNTDOWN", Claim::default());
         assert!(!now.contains("30s"), "{now}");
+    }
+
+    #[test]
+    fn the_idle_ladder_states_no_answer_it_cannot_prove() {
+        for win in STATES {
+            for claim in claims() {
+                let g = idle_graph("", "claim", "lock", "bat", claim, win);
+                for e in &g.edges {
+                    assert_eq!(e.label, "", "{win} {claim:?} {}", e.id);
+                    assert!(!e.pruned, "{win} {claim:?} {}", e.id);
+                }
+                assert!(!node_active(&g, "idle"), "the idle clock is not reported");
+                let lit = lit_ladder_node(win, claim);
+                for n in g.nodes.iter().filter(|n| n.active && n.shape == "decision") {
+                    let proven = match n.id.as_str() {
+                        "q-held" => claim.defers(),
+                        "q-suspend" => win == "SUSPENDING",
+                        _ => false,
+                    };
+                    assert!(proven, "{win} {claim:?} lights {}", n.id);
+                }
+                for n in g.nodes.iter().filter(|n| n.shape == "outcome") {
+                    assert_eq!(n.active, n.id == lit, "{win} {claim:?} {}", n.id);
+                }
+                assert!(
+                    !g.edges
+                        .iter()
+                        .any(|e| e.active && e.id.contains("->q-") && e.id.starts_with("q-"))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_lid_label_agrees_with_telemetry() {
+        for win in STATES {
+            for claim in claims() {
+                for closed in [false, true] {
+                    for externals in [0, 2] {
+                        for on_ac in [false, true] {
+                            let at = Lid {
+                                closed,
+                                externals,
+                                on_ac,
+                            };
+                            let g = lid_graph("lid", at, "ext", "claim", claim, win);
+                            let suspending = win == "COUNTDOWN" || win == "SUSPENDING";
+                            for e in g.edges.iter().filter(|e| !e.label.is_empty()) {
+                                let holds = match e.label.as_str() {
+                                    "open" => !closed,
+                                    "closed" => closed,
+                                    "≥ 1 ext" => externals >= 1,
+                                    "0 ext" => externals == 0,
+                                    "held & unlocked" => claim.defers(),
+                                    "closed on charger" => {
+                                        win == "DEFERRED"
+                                            && closed
+                                            && externals == 0
+                                            && on_ac
+                                            && !claim.defers()
+                                    }
+                                    "deferred" => win == "DEFERRED",
+                                    "to suspend" => suspending,
+                                    "otherwise" => {
+                                        !suspending && win != "DEFERRED" && !claim.defers()
+                                    }
+                                    "then" => suspending,
+                                    other => panic!("unchecked label {other}"),
+                                };
+                                let name = format!("{win} {at:?} {claim:?} {}", e.label);
+                                assert!(!e.active || holds, "lit but false: {name}");
+                                assert!(!e.pruned || !holds, "slashed but true: {name}");
+                            }
+                            let now = lid_now(win, at, claim);
+                            assert!(
+                                !now.contains("on the charger")
+                                    || (closed && externals == 0 && on_ac),
+                                "{now}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_profile_picked_by_hand_is_not_called_top_rank() {
+        let local = [
+            ("m0".into(), "selected".into(), "dual · 2".into(), true),
+            (
+                "m1".into(),
+                "also matches".into(),
+                "single · 1".into(),
+                false,
+            ),
+        ];
+        for active in ["single", "elsewhere"] {
+            let rows = crate::hyprstate::telemetry::display_rows(&local, active);
+            let g = display_graph("Dell", &rows, false);
+            assert!(!node_active(&g, "select"), "{active}");
+            assert!(!edge_active(&g, "sig->select"), "{active}");
+            for n in g.nodes.iter().filter(|n| n.shape == "outcome") {
+                assert_eq!(n.caption, if n.active { "selected" } else { "matches" });
+            }
+            for e in g.edges.iter().filter(|e| e.id.starts_with("select->")) {
+                assert_eq!(
+                    e.label,
+                    if e.active { "applied" } else { "" },
+                    "{active} {}",
+                    e.id
+                );
+                assert!(!e.pruned, "{active} {}", e.id);
+            }
+            assert_eq!(
+                g.edges
+                    .iter()
+                    .filter(|e| e.active && e.id.starts_with("select->"))
+                    .count(),
+                1
+            );
+        }
+        let rows = crate::hyprstate::telemetry::display_rows(&local, "dual");
+        let g = display_graph("Dell", &rows, true);
+        assert_eq!(edge_label(&g, "select->m0"), "top rank");
+        assert_eq!(edge_label(&g, "select->m1"), "outranked");
+        assert!(edge_pruned(&g, "select->m1"));
+    }
+
+    #[test]
+    fn nothing_is_lit_as_decided_without_data() {
+        let display = display_graph("Dell", &[], false);
+        let power = power_graph("", "", "", &PowerPolicy::default(), "", false, "");
+        for g in [&display, &power] {
+            assert!(g.edges.iter().all(|e| !e.active && !e.pruned));
+        }
+        assert!(power.nodes.iter().all(|n| !n.active));
+        assert!(!node_active(&display, "none"));
+    }
+
+    const STATES: [&str; 6] = [
+        "",
+        "LID_OPEN",
+        "DOCKED",
+        "DEFERRED",
+        "COUNTDOWN",
+        "SUSPENDING",
+    ];
+
+    fn claims() -> Vec<Claim> {
+        (0..8)
+            .map(|bits| Claim {
+                inhibitor: bits & 1 != 0,
+                locked: bits & 2 != 0,
+                battery_low: bits & 4 != 0,
+            })
+            .collect()
     }
 
     #[derive(Clone, Copy)]
@@ -1987,7 +2254,7 @@ mod tests {
                     .collect();
                 all.push((
                     format!("display {count} winner={winner}"),
-                    display_graph("Dell\nDell", &matches),
+                    display_graph("Dell\nDell", &matches, winner == 0),
                 ));
             }
         }

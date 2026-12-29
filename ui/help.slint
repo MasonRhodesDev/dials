@@ -313,7 +313,7 @@ export component HelpLegend inherits VerticalLayout {
         }
     }
     KitMuted {
-        text: "Every rule is deterministic. The lit path is live from the daemon.";
+        text: "Every rule is deterministic. Green follows the live data.";
         wrap-text: true;
     }
 }
@@ -374,7 +374,7 @@ export component HelpPage inherits VerticalLayout {
     HelpGraph {
         heading: "Lid and dock";
         now-text: root.lid-now;
-        rules-note: "Rules: lid and dock choose a path. Terminals are idle/sleep or defer/awake. A grace period precedes idle/sleep, and lid-grace sets its length for a lid close. A keep-awake claim defers only while unlocked and off the battery-low floor. With lid-ac = defer, a lid closed on the charger also stays awake. Docking ignores the lid as a suspend trigger, but a standing idle-suspend request outranks it.";
+        rules-note: "Rules: lid and dock choose a path. Terminals are idle/sleep or defer/awake. A grace period precedes each suspend, and lid-grace sets its length for a lid close. A keep-awake claim defers only while unlocked and off the battery-low floor. With lid-ac = defer, a lid closed on the charger also stays awake. Docking ignores the lid as a suspend trigger, but a standing idle-suspend request outranks it.";
         nodes: root.lid-nodes;
         muted-edges: root.lid-muted-edges;
         lit-edges: root.lid-lit-edges;
