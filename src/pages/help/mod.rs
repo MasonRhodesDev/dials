@@ -37,6 +37,7 @@ fn to_help_nodes(nodes: &[help_graph::Node]) -> ModelRc<HelpNode> {
                 caption: n.caption.clone().into(),
                 label: n.label.clone().into(),
                 kind: n.kind.clone().into(),
+                shape: n.shape.clone().into(),
                 x: n.x,
                 y: n.y,
                 w: n.w,
@@ -55,10 +56,23 @@ fn to_help_edges(edges: &[help_graph::Edge], active: bool) -> ModelRc<HelpEdge> 
             .map(|e| HelpEdge {
                 id: e.id.clone().into(),
                 commands: e.commands.clone().into(),
+                label: e.label.clone().into(),
+                label_x: e.label_x,
+                label_y: e.label_y,
                 active: e.active,
+                pruned: e.pruned,
+                slash: e.slash.clone().into(),
             })
             .collect::<Vec<_>>(),
     ))
+}
+
+fn live_claim(live: &telemetry::HelpLive) -> help_graph::Claim {
+    help_graph::Claim {
+        inhibitor: live.have_frame && live.inhibitor,
+        locked: live.have_frame && live.locked,
+        battery_low: live.have_frame && live.low_battery && !live.on_ac,
+    }
 }
 
 fn ext_mon_count(live: &[hyprctl::HyprMonitor]) -> u32 {
@@ -116,7 +130,8 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         .iter()
         .map(|l| l.profile.clone())
         .collect();
-    let (_winner, match_rows) = display_match_rows(&signature, &profiles);
+    let (winner, match_rows) = display_match_rows(&signature, &profiles);
+    let top_ranked = live.have_frame && winner.as_deref() == Some(live.active_profile.as_str());
     let match_rows = if live.have_frame {
         telemetry::display_rows(&match_rows, &live.active_profile)
     } else {
@@ -196,11 +211,7 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         && !live.desired_profile.is_empty()
         && power_io::override_profile().as_deref() == Some(live.desired_profile.as_str());
 
-    let claim = help_graph::Claim {
-        inhibitor: live.have_frame && live.inhibitor,
-        locked: live.have_frame && live.locked,
-        battery_low: live.have_frame && live.low_battery,
-    };
+    let claim = live_claim(live);
     let lock_body = if live.have_frame {
         if live.locked {
             String::from("locked · daemon")
@@ -218,7 +229,12 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
     } else {
         String::from("—")
     };
-    let lid_g = help_graph::lid_graph(&lid_body, ext, &ext_body, &inh_body, claim, win);
+    let lid = help_graph::Lid {
+        closed: live.have_frame && live.lid_closed,
+        externals: ext,
+        on_ac: live.have_frame && live.on_ac,
+    };
+    let lid_g = help_graph::lid_graph(&lid_body, lid, &ext_body, &inh_body, claim, win);
     let idle_g = help_graph::idle_graph(&idle_body, &inh_body, &lock_body, &bat_body, claim, win);
     let power_g = help_graph::power_graph(
         &ac_body,
@@ -229,7 +245,7 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         override_active,
         power_base,
     );
-    let display_g = help_graph::display_graph(&sig_body, &match_rows);
+    let display_g = help_graph::display_graph(&sig_body, &match_rows, top_ranked);
 
     ui.set_help_status_text(if live.have_frame {
         format!("Daemon frame: {} ({})", live.kind, live.event).into()
@@ -237,7 +253,7 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         "Waiting for hyprstate daemon telemetry…".into()
     });
     ui.set_help_idle_now(help_graph::idle_now(win, claim).into());
-    ui.set_help_lid_now(help_graph::lid_now(win, claim).into());
+    ui.set_help_lid_now(help_graph::lid_now(win, lid, claim).into());
     ui.set_help_power_now(help_graph::power_now(power_base, desired).into());
     ui.set_help_display_now(
         help_graph::display_now(if live.have_frame {
@@ -268,4 +284,47 @@ pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
     ui.set_help_display_lit_edges(to_help_edges(&display_g.edges, true));
     ui.set_help_display_width(display_g.width);
     ui.set_help_display_height(display_g.height);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn low_battery_with_claim(on_ac: bool) -> telemetry::HelpLive {
+        telemetry::HelpLive {
+            have_frame: true,
+            inhibitor: true,
+            low_battery: true,
+            on_ac,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_low_battery_on_ac_leaves_the_claim_in_force() {
+        let claim = live_claim(&low_battery_with_claim(true));
+        let lid = help_graph::Lid::default();
+        assert!(claim.defers());
+        assert!(help_graph::lid_now("DEFERRED", lid, claim).contains("keep-awake held"));
+        assert!(help_graph::idle_now("DEFERRED", claim).contains("held awake"));
+        assert!(help_graph::lid_now("LID_OPEN", lid, claim).contains("defer/awake"));
+        assert!(help_graph::lid_now("DOCKED", lid, claim).contains("defer/awake"));
+
+        let graph = help_graph::lid_graph("open", lid, "0 externals", "held", claim, "DEFERRED");
+        let arm = graph
+            .edges
+            .iter()
+            .find(|e| e.id == "policy->t-defer")
+            .unwrap();
+        assert!(arm.active);
+        assert_eq!(arm.label, "held & unlocked");
+    }
+
+    #[test]
+    fn a_low_battery_off_ac_ends_the_claim() {
+        let claim = live_claim(&low_battery_with_claim(false));
+        let lid = help_graph::Lid::default();
+        assert!(!claim.defers());
+        assert!(help_graph::lid_now("LID_OPEN", lid, claim).contains("overridden by battery-low"));
+    }
 }

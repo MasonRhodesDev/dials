@@ -8,6 +8,7 @@ export struct HelpNode {
     caption: string,
     label: string,
     kind: string,
+    shape: string,
     x: float,
     y: float,
     w: float,
@@ -18,7 +19,12 @@ export struct HelpNode {
 export struct HelpEdge {
     id: string,
     commands: string,
+    label: string,
+    label-x: float,
+    label-y: float,
     active: bool,
+    pruned: bool,
+    slash: string,
 }
 
 export component HelpGraph inherits VerticalLayout {
@@ -86,21 +92,60 @@ export component HelpGraph inherits VerticalLayout {
             stroke-line-join: round;
             animate stroke { duration: 180ms; }
         }
+        for e in root.muted-edges: Path {
+            x: 0;
+            y: 0;
+            width: root.graph-width * 1px;
+            height: root.graph-height * 1px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: root.graph-width;
+            viewbox-height: root.graph-height;
+            commands: e.slash;
+            fill: transparent;
+            stroke: Theme.fg-muted;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+        }
 
         for n in root.nodes: Rectangle {
             x: n.x * 1px;
             y: n.y * 1px;
             width: n.w * 1px;
             height: n.h * 1px;
-            border-radius: Theme.radius-xs;
-            border-width: n.active ? Theme.border-width-strong : Theme.border-width;
+            border-radius: n.shape == "decision" ? 0
+                : (n.shape == "input" ? Theme.radius-md : Theme.radius-xs);
+            border-width: n.shape == "effect" ? 0
+                : (n.active ? Theme.border-width-strong : Theme.border-width);
             border-color: n.active ? Theme.accent : Theme.border;
-            background: n.active ? Theme.tile-selected : Theme.tile-bg;
+            background: n.shape == "effect" ? transparent
+                : (n.active ? Theme.tile-selected : Theme.tile-bg);
             animate border-color { duration: 180ms; }
             animate background { duration: 180ms; }
 
+            if n.shape == "input": Rectangle {
+                x: 4px;
+                y: Theme.radius-md;
+                width: 3px;
+                height: parent.height - 2 * Theme.radius-md;
+                background: Theme.tertiary;
+            }
+            if n.shape == "outcome": Path {
+                x: -7px;
+                y: parent.height / 2 - 7px;
+                width: 14px;
+                height: 14px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 14;
+                viewbox-height: 14;
+                commands: "M 2 1 L 13 7 L 2 13 Z";
+                fill: n.active ? Theme.accent : Theme.border;
+            }
+
             VerticalLayout {
                 padding: Theme.space-sm;
+                padding-left: n.shape == "input" ? Theme.space-md : Theme.space-sm;
                 spacing: Theme.space-2xs;
                 alignment: start;
                 width: 100%;
@@ -123,6 +168,153 @@ export component HelpGraph inherits VerticalLayout {
                 }
             }
         }
+
+        for e in root.muted-edges: Rectangle {
+            if e.label != "": Rectangle {
+                x: e.label-x * 1px - self.width / 2;
+                y: e.label-y * 1px - self.height / 2;
+                width: muted-lbl.preferred-width + 6px;
+                height: muted-lbl.preferred-height + 2px;
+                background: Theme.panel-bg;
+                border-radius: Theme.radius-xs;
+                muted-lbl := Text {
+                    text: e.label;
+                    font-size: Theme.font-label;
+                    color: Theme.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        for e in root.lit-edges: Rectangle {
+            if e.label != "": Rectangle {
+                x: e.label-x * 1px - self.width / 2;
+                y: e.label-y * 1px - self.height / 2;
+                width: lit-lbl.preferred-width + 6px;
+                height: lit-lbl.preferred-height + 2px;
+                background: Theme.panel-bg;
+                border-radius: Theme.radius-xs;
+                lit-lbl := Text {
+                    text: e.label;
+                    font-size: Theme.font-label;
+                    color: Theme.accent;
+                    font-weight: Theme.font-weight-semibold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+component LegendItem inherits HorizontalLayout {
+    in property <string> text;
+    spacing: Theme.space-xs;
+    alignment: start;
+    @children
+    Text {
+        text: root.text;
+        color: Theme.fg-muted;
+        font-size: Theme.font-label;
+        vertical-alignment: center;
+    }
+}
+
+export component HelpLegend inherits VerticalLayout {
+    spacing: Theme.space-xs;
+    alignment: start;
+    HorizontalLayout {
+        spacing: Theme.space-lg;
+        alignment: start;
+        LegendItem {
+            text: "decision";
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 0;
+                border-width: Theme.border-width-strong;
+                border-color: Theme.accent;
+                background: Theme.tile-selected;
+            }
+        }
+        LegendItem {
+            text: "outcome";
+            Rectangle {
+                width: 22px;
+                height: 16px;
+                Path {
+                    x: 0;
+                    y: 1px;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 14;
+                    viewbox-height: 14;
+                    commands: "M 2 1 L 13 7 L 2 13 Z";
+                    fill: Theme.accent;
+                }
+                Rectangle {
+                    x: 8px;
+                    width: 14px;
+                    height: 16px;
+                    border-radius: Theme.radius-xs;
+                    border-width: Theme.border-width;
+                    border-color: Theme.border;
+                    background: Theme.tile-bg;
+                }
+            }
+        }
+        LegendItem {
+            text: "input / given";
+            Rectangle {
+                width: 20px;
+                height: 16px;
+                border-radius: Theme.radius-md;
+                border-width: Theme.border-width;
+                border-color: Theme.border;
+                background: Theme.tile-bg;
+                Rectangle {
+                    x: 3px;
+                    y: 4px;
+                    width: 3px;
+                    height: parent.height - 8px;
+                    background: Theme.tertiary;
+                }
+            }
+        }
+        LegendItem {
+            text: "path taken";
+            Rectangle {
+                width: 24px;
+                height: 16px;
+                Rectangle {
+                    y: parent.height / 2 - 1px;
+                    height: 2px;
+                    background: Theme.accent;
+                }
+            }
+        }
+        LegendItem {
+            text: "not taken";
+            Rectangle {
+                width: 24px;
+                height: 16px;
+                Path {
+                    width: 24px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 16;
+                    commands: "M 0 8 L 24 8 M 9 13 L 13 3 M 12 13 L 16 3";
+                    fill: transparent;
+                    stroke: Theme.fg-muted;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                }
+            }
+        }
+    }
+    KitMuted {
+        text: "Every rule is deterministic. Green follows the live data.";
+        wrap-text: true;
     }
 }
 
@@ -167,6 +359,8 @@ export component HelpPage inherits VerticalLayout {
         wrap-text: true;
     }
 
+    HelpLegend { }
+
     HelpGraph {
         heading: "Idle ladder";
         now-text: root.idle-now;
@@ -180,7 +374,7 @@ export component HelpPage inherits VerticalLayout {
     HelpGraph {
         heading: "Lid and dock";
         now-text: root.lid-now;
-        rules-note: "Rules: lid and dock choose a path. Terminals are idle/sleep or defer/awake. 30s grace precedes idle/sleep when undocked. A keep-awake claim defers only while unlocked and off the battery-low floor. Docking ignores the lid as a suspend trigger, but a standing idle-suspend request outranks it.";
+        rules-note: "Rules: lid and dock choose a path. Terminals are idle/sleep or defer/awake. A grace period precedes each suspend, and lid-grace sets its length for a lid close. A keep-awake claim defers only while unlocked and off the battery-low floor. With lid-ac = defer, a lid closed on the charger also stays awake. Docking ignores the lid as a suspend trigger, but a standing idle-suspend request outranks it.";
         nodes: root.lid-nodes;
         muted-edges: root.lid-muted-edges;
         lit-edges: root.lid-lit-edges;
