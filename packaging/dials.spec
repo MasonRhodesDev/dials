@@ -4,7 +4,7 @@
 %bcond_without check
 
 Name:           dials
-Version:        0.5.1
+Version:        0.5.2
 Release:        1%{?dist}
 Summary:        Desktop settings: displays, power, users, system and a settings hub
 License:        MIT
@@ -107,6 +107,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/dials.desktop
 %{_datadir}/applications/dials.desktop
 
 %changelog
+* Tue Dec 29 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.2-1
+- Help: the four graphs read as decision trees, with shapes for decisions,
+  outcomes and inputs, and conditions on the branches.
+- Help: the lid graph follows the current hyprstate rules, including the
+  configurable lid grace period and the lid-ac = defer hold on the charger.
+
 * Thu Oct 15 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.1-1
 - Users and System: when a password prompt isn't answered within systemd's
   25 s polkit wait, the status line says so and to try again, instead of
