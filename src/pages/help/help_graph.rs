@@ -520,7 +520,7 @@ pub fn lid_graph(
     prune_arms(&mut edges, closed, &["q-ext->DOCKED", "q-ext->policy"]);
     prune_arms(
         &mut edges,
-        known,
+        defer || sleep,
         &["policy->t-defer", "policy->t-sleep", "policy->COUNTDOWN"],
     );
 
@@ -622,6 +622,7 @@ pub fn power_graph(
 
 /// `matches`: (id, caption, label, selected) already lit from daemon active_profile.
 pub fn display_graph(signature_body: &str, matches: &[(String, String, String, bool)]) -> Graph {
+    let decided = matches.iter().any(|(_, _, _, selected)| *selected);
     let mut nodes = Vec::new();
     let sig_w = 280.0;
     let sig_lines = signature_body.lines().count().max(1);
@@ -680,7 +681,7 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
             let y = col_y(i, ROW_H);
             nodes.push(node(
                 id,
-                caption,
+                if decided { caption } else { "matches" },
                 label,
                 "out",
                 match_x,
@@ -694,8 +695,10 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
                 "action",
                 if *selected {
                     "Apply monitor layout\nRemember GPU for next login\nCheck GPU drift"
-                } else {
+                } else if decided {
                     "Not applied"
+                } else {
+                    "Not decided yet"
                 },
                 "effect",
                 action_x,
@@ -728,15 +731,14 @@ pub fn display_graph(signature_body: &str, matches: &[(String, String, String, b
             ));
             edges.push(ortho_h(&nodes, id, &format!("fx-{id}"), *selected));
             let arm = format!("select->{id}");
-            label(
-                &mut edges,
-                &arm,
-                if *selected { "top rank" } else { "outranked" },
-            );
+            if decided {
+                let reason = if *selected { "top rank" } else { "outranked" };
+                label(&mut edges, &arm, reason);
+            }
             arms.push(arm);
         }
         let arm_refs: Vec<&str> = arms.iter().map(String::as_str).collect();
-        prune_arms(&mut edges, true, &arm_refs);
+        prune_arms(&mut edges, decided, &arm_refs);
     }
     finish(nodes, edges)
 }
@@ -1724,6 +1726,49 @@ mod tests {
 
         let dark = idle_graph("", "", "", "", Claim::default(), "");
         assert!(dark.edges.iter().all(|e| !e.pruned));
+    }
+
+    #[test]
+    fn matching_displays_stay_neutral_until_one_is_applied() {
+        let local = [
+            ("m0".into(), "selected".into(), "dual".into(), true),
+            ("m1".into(), "also matches".into(), "single".into(), false),
+        ];
+        let g = display_graph(
+            "Dell",
+            &crate::hyprstate::telemetry::display_rows(&local, ""),
+        );
+        for row in ["m0", "m1"] {
+            let arm = format!("select->{row}");
+            assert_eq!(edge_label(&g, &arm), "");
+            assert!(!edge_pruned(&g, &arm));
+            let text = |id: &str| g.nodes.iter().find(|n| n.id == id).unwrap();
+            assert_eq!(text(row).caption, "matches");
+            assert_eq!(text(&format!("fx-{row}")).label, "Not decided yet");
+        }
+        assert!(g.edges.iter().all(|e| e.slash.is_empty()));
+    }
+
+    #[test]
+    fn a_state_that_decides_nothing_slashes_no_outcome() {
+        let lid = lid_graph(
+            "open",
+            false,
+            0,
+            "0 externals",
+            "idle",
+            Claim::default(),
+            "NEW",
+        );
+        for arm in ["policy->t-defer", "policy->t-sleep", "policy->COUNTDOWN"] {
+            assert!(!edge_pruned(&lid, arm), "{arm}");
+        }
+        let idle = idle_graph("", "idle", "unlocked", "ok", Claim::default(), "");
+        let policy = PowerPolicy::default();
+        let power = power_graph("plugged", "0 externals", "ok", &policy, "", false, "new");
+        for g in [idle, power] {
+            assert!(g.edges.iter().all(|e| !e.pruned));
+        }
     }
 
     #[test]
