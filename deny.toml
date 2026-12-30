@@ -1,0 +1,50 @@
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "expires 2027-02-19: paste, unmaintained and without a fixed version; pulled in only by the image decoder tree of slint 1.17" },
+    { id = "RUSTSEC-2026-0192", reason = "expires 2027-02-19: ttf-parser, unmaintained and without a fixed version; pinned by slint 1.17's renderer tree" },
+    { id = "RUSTSEC-2026-0206", reason = "expires 2027-02-19: rustybuzz, unmaintained and without a fixed version; pinned by slint 1.17's renderer tree" },
+    { id = "RUSTSEC-2026-0370", reason = "expires 2027-02-19: zvariant, merged into zbus 6; held at zbus 5 by slint 1.17's winit backend" },
+    { id = "RUSTSEC-2026-0371", reason = "expires 2027-02-19: zbus_names, merged into zbus 6; held at zbus 5 by slint 1.17's winit backend" },
+    { id = "RUSTSEC-2026-0372", reason = "expires 2027-02-19: zvariant_derive, merged into zbus 6; held at zbus 5 by slint 1.17's winit backend" },
+    { id = "RUSTSEC-2026-0441", reason = "expires 2027-02-19: pin-utils, unmaintained and without a fixed version; pulled in only by slint-macros 1.17.1 via spin_on" },
+    { id = "RUSTSEC-2026-0543", reason = "expires 2027-02-19: chrono, unmaintained and without a fixed version; pulled in only by i-slint-core 1.17.1" },
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "MPL-2.0",
+    "LicenseRef-Slint-Royalty-free-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/MasonRhodesDev/monitor-profiles",
+    "https://github.com/MasonRhodesDev/hyprstate",
+    "https://github.com/MasonRhodesDev/slint-kit",
+    "https://github.com/MasonRhodesDev/appearance-profiles",
+    "https://github.com/MasonRhodesDev/linux-multi-theme-toggle",
+]
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
