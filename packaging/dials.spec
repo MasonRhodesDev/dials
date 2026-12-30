@@ -4,7 +4,7 @@
 %bcond_without check
 
 Name:           dials
-Version:        0.5.2
+Version:        0.5.3
 Release:        1%{?dist}
 Summary:        Desktop settings: displays, power, users, system and a settings hub
 License:        MIT
@@ -107,6 +107,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/dials.desktop
 %{_datadir}/applications/dials.desktop
 
 %changelog
+* Tue Dec 29 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.3-1
+- Update zbus and zvariant for RUSTSEC-2026-0740 and RUSTSEC-2026-0741
+
 * Tue Dec 29 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.2-1
 - Help: the four graphs read as decision trees, with shapes for decisions,
   outcomes and inputs, and conditions on the branches.
