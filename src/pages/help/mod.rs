@@ -118,7 +118,9 @@ fn display_match_rows(
 pub fn apply(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
     let st = state.borrow();
     let live = &st.hyprstate;
-    let (policy, _, _) = power_io::load();
+    let policy = power_io::load()
+        .map(|(policy, _, _)| policy)
+        .unwrap_or_default();
     let signature = if st.displays.signature.is_empty() {
         hyprctl::signature(&st.displays.live)
     } else {

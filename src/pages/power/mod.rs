@@ -28,9 +28,9 @@ pub fn attach(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
-        ui.on_policy_changed(move || {
+        ui.on_policy_changed(move |key, index| {
             let ui = ui_weak.unwrap();
-            save_power_policy(&ui, &state);
+            save_profile(&ui, &state, &key, profile_at(index));
         });
     }
     {
@@ -38,8 +38,7 @@ pub fn attach(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         let state = state.clone();
         ui.on_low_percent_changed(move |text| {
             let ui = ui_weak.unwrap();
-            ui.set_low_percent(text);
-            save_power_policy(&ui, &state);
+            save_low_pct(&ui, &state, &text);
         });
     }
     {
@@ -90,12 +89,13 @@ pub fn attach(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
             run_override(&ui, &state, "cycle");
         });
     }
-    load_policy_ui(ui);
+    show_policy(ui, None, PercentField::ShowFile);
     refresh(ui, state);
 }
 
 /// The Power section was opened.
 pub fn enter(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
+    show_policy(ui, None, PercentField::ShowFile);
     refresh(ui, state);
 }
 
@@ -144,40 +144,92 @@ fn option_labels(options: &[sensors::SensorOption]) -> Vec<SharedString> {
         .collect()
 }
 
-fn load_policy_ui(ui: &AppWindow) {
-    let (policy, low_pct, warnings) = power_io::load();
-    ui.set_docked_ac_index(profile_index(policy.docked_ac));
-    ui.set_ac_index(profile_index(policy.ac));
-    ui.set_battery_index(profile_index(policy.battery));
-    ui.set_battery_low_index(profile_index(policy.battery_low));
-    ui.set_low_percent(low_pct.to_string().into());
-    if !warnings.is_empty() {
-        ui.set_status_text(warnings.join(" · ").into());
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PercentField {
+    ShowFile,
+    KeepTyped,
 }
 
-fn policy_from_ui(ui: &AppWindow) -> PowerPolicy {
-    PowerPolicy {
-        docked_ac: profile_at(ui.get_docked_ac_index()),
-        ac: profile_at(ui.get_ac_index()),
-        battery: profile_at(ui.get_battery_index()),
-        battery_low: profile_at(ui.get_battery_low_index()),
-    }
+struct PolicyView {
+    shown: Option<(PowerPolicy, u8)>,
+    warning: String,
 }
 
-fn save_power_policy(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
-    let Some(low_pct) = parse_low_pct(ui.get_low_percent().as_str()) else {
-        ui.set_status_text("battery-low-percent must be 1–50.".into());
-        return;
-    };
-    let policy = policy_from_ui(ui);
-    match power_io::save(&policy, low_pct) {
-        Ok(()) => {
-            ui.set_status_text("Wrote power.conf.".into());
-            refresh(ui, state);
+fn policy_view(
+    loaded: Result<(PowerPolicy, u8, Vec<String>), String>,
+    refused: Option<String>,
+    percent: PercentField,
+) -> PolicyView {
+    let refusal = refused.map(|e| match &loaded {
+        Ok((_, low_pct, _)) if percent == PercentField::KeepTyped => {
+            format!("power.conf was not saved: {e}. It has battery-low-percent = {low_pct}.")
         }
-        Err(e) => ui.set_status_text(format!("power.conf was not saved: {e}").into()),
+        _ => format!("power.conf was not saved: {e}"),
+    });
+    let (shown, problems) = match loaded {
+        Ok((policy, low_pct, warnings)) => (Some((policy, low_pct)), warnings),
+        Err(e) => (
+            None,
+            vec![format!(
+                "power.conf cannot be read, so its policy is not shown: {e}"
+            )],
+        ),
+    };
+    PolicyView {
+        shown,
+        warning: refusal
+            .into_iter()
+            .chain(problems)
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
+}
+
+fn show_policy(ui: &AppWindow, refused: Option<String>, percent: PercentField) {
+    let view = policy_view(power_io::load(), refused, percent);
+    ui.set_policy_readable(view.shown.is_some());
+    ui.set_policy_warning(view.warning.into());
+    let index = |pick: fn(&PowerPolicy) -> PowerProfile| {
+        view.shown
+            .as_ref()
+            .map_or(-1, |(policy, _)| profile_index(pick(policy)))
+    };
+    ui.set_docked_ac_index(index(|policy| policy.docked_ac));
+    ui.set_ac_index(index(|policy| policy.ac));
+    ui.set_battery_index(index(|policy| policy.battery));
+    ui.set_battery_low_index(index(|policy| policy.battery_low));
+    let low_pct = view.shown.as_ref().map(|(_, low_pct)| *low_pct);
+    if low_pct.is_none() || percent == PercentField::ShowFile {
+        ui.set_low_percent(low_pct.map(|n| n.to_string()).unwrap_or_default().into());
+    }
+}
+
+fn save_profile(ui: &AppWindow, state: &Rc<RefCell<AppState>>, key: &str, profile: PowerProfile) {
+    let refused = power_io::save(key, profile.as_str()).err();
+    show_saved(ui, state, refused, PercentField::ShowFile);
+}
+
+fn save_low_pct(ui: &AppWindow, state: &Rc<RefCell<AppState>>, text: &str) {
+    let refused = match parse_low_pct(text) {
+        Some(low_pct) => power_io::save("battery-low-percent", &low_pct.to_string()).err(),
+        None => Some("battery-low-percent must be a number from 1 to 50".into()),
+    };
+    show_saved(ui, state, refused, PercentField::KeepTyped);
+}
+
+fn show_saved(
+    ui: &AppWindow,
+    state: &Rc<RefCell<AppState>>,
+    refused: Option<String>,
+    percent: PercentField,
+) {
+    ui.set_status_text(if refused.is_none() {
+        "Wrote power.conf.".into()
+    } else {
+        "".into()
+    });
+    show_policy(ui, refused, percent);
+    refresh(ui, state);
 }
 
 fn set_sensor_pick(ui: &AppWindow, state: &Rc<RefCell<AppState>>, kind: SensorKind, index: i32) {
@@ -319,4 +371,65 @@ fn refresh(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
         &snap.reading.battery_options,
         &picks.battery,
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_save_shows_the_file_and_says_so() {
+        let on_disk = PowerPolicy {
+            ac: PowerProfile::Performance,
+            ..Default::default()
+        };
+        let view = policy_view(
+            Ok((on_disk.clone(), 22, Vec::new())),
+            Some("the file is read-only".into()),
+            PercentField::ShowFile,
+        );
+        assert_eq!(view.shown, Some((on_disk, 22)));
+        assert_eq!(
+            view.warning,
+            "power.conf was not saved: the file is read-only"
+        );
+    }
+
+    #[test]
+    fn a_refused_percent_names_the_value_in_the_file() {
+        let view = policy_view(
+            Ok((PowerPolicy::default(), 9, Vec::new())),
+            Some("battery-low-percent must be a number from 1 to 50".into()),
+            PercentField::KeepTyped,
+        );
+        assert_eq!(
+            view.warning,
+            "power.conf was not saved: battery-low-percent must be a number from 1 to 50. It has battery-low-percent = 9."
+        );
+    }
+
+    #[test]
+    fn an_unreadable_file_shows_no_policy() {
+        let view = policy_view(
+            Err("Permission denied".into()),
+            None,
+            PercentField::ShowFile,
+        );
+        assert_eq!(view.shown, None);
+        assert_eq!(
+            view.warning,
+            "power.conf cannot be read, so its policy is not shown: Permission denied"
+        );
+    }
+
+    #[test]
+    fn a_good_file_shows_its_policy_without_a_warning() {
+        let view = policy_view(
+            Ok((PowerPolicy::default(), 15, Vec::new())),
+            None,
+            PercentField::ShowFile,
+        );
+        assert_eq!(view.shown, Some((PowerPolicy::default(), 15)));
+        assert_eq!(view.warning, "");
+    }
 }

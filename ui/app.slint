@@ -116,6 +116,8 @@ export component AppWindow inherits Window {
     in-out property <int> battery-index: 0;
     in-out property <int> battery-low-index: 0;
     in-out property <string> low-percent: "15";
+    in property <bool> policy-readable: true;
+    in property <string> policy-warning: "";
     in-out property <[string]> lid-sensors: [];
     in-out property <int> lid-sensor-index: 0;
     in-out property <[string]> ac-sensors: [];
@@ -219,7 +221,7 @@ export component AppWindow inherits Window {
     callback canvas-pan-begin(float, float);
     callback canvas-pan-move(float, float);
     callback canvas-pan-end();
-    callback policy-changed();
+    callback policy-changed(string, int);
     callback low-percent-changed(string);
     callback sensor-lid-changed(int);
     callback sensor-ac-changed(int);
@@ -773,6 +775,8 @@ export component AppWindow inherits Window {
                 battery-index <=> root.battery-index;
                 battery-low-index <=> root.battery-low-index;
                 low-percent <=> root.low-percent;
+                policy-readable: root.policy-readable;
+                policy-warning: root.policy-warning;
                 lid-sensors: root.lid-sensors;
                 lid-sensor-index <=> root.lid-sensor-index;
                 ac-sensors: root.ac-sensors;
@@ -781,7 +785,7 @@ export component AppWindow inherits Window {
                 battery-sensor-index <=> root.battery-sensor-index;
                 show-sensors <=> root.show-sensors;
                 status-text: root.status-text;
-                policy-changed => { root.policy-changed(); }
+                policy-changed(key, i) => { root.policy-changed(key, i); }
                 low-percent-changed(t) => { root.low-percent-changed(t); }
                 sensor-lid-changed(i) => { root.sensor-lid-changed(i); }
                 sensor-ac-changed(i) => { root.sensor-ac-changed(i); }
