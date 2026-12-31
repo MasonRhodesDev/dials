@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use super::sensors::hypr_dir;
 use crate::hyprstate::policy::{
@@ -22,11 +23,18 @@ pub fn load() -> (PowerPolicy, u8, Vec<String>) {
 }
 
 pub fn save(policy: &PowerPolicy, low_pct: u8) -> Result<(), String> {
-    let path = power_conf_path();
+    save_to(&power_conf_path(), policy, low_pct)
+}
+
+fn save_to(path: &Path, policy: &PowerPolicy, low_pct: u8) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let existing = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
     let body = render(&existing, policy, low_pct);
     let tmp = path.with_extension("conf.tmp");
     fs::write(&tmp, body).map_err(|e| e.to_string())?;
@@ -122,6 +130,60 @@ mod tests {
         assert!(out.contains("#@ ac = power-saver"));
         assert!(out.contains("#@ battery-low-percent = 20"));
         assert!(!out.contains("#@ ac = performance"));
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dials-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn save_keeps_a_file_that_is_not_utf8() {
+        let dir = scratch_dir("power-not-utf8");
+        let path = dir.join("power.conf");
+        let original = b"# caf\xe9\n#@ ac = performance\n#@ lid-grace = 10\n";
+        fs::write(&path, original).unwrap();
+        let saved = save_to(&path, &PowerPolicy::default(), 20);
+        let after = fs::read(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(saved.is_err());
+        assert_eq!(after, original);
+    }
+
+    #[test]
+    fn save_refuses_a_path_it_cannot_read() {
+        let dir = scratch_dir("power-unreadable");
+        let path = dir.join("power.conf");
+        fs::create_dir(&path).unwrap();
+        let saved = save_to(&path, &PowerPolicy::default(), 20);
+        let names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(saved.is_err());
+        assert_eq!(names, ["power.conf"]);
+    }
+
+    #[test]
+    fn save_creates_a_missing_file() {
+        let dir = scratch_dir("power-missing");
+        let path = dir.join("hypr/power.conf");
+        let saved = save_to(&path, &PowerPolicy::default(), 20);
+        let text = fs::read_to_string(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved, Ok(()));
+        assert!(text.unwrap().contains("#@ battery-low-percent = 20"));
+    }
+
+    #[test]
+    fn hyprstate_lid_and_keyboard_settings_are_known_and_kept() {
+        let text = "#@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n";
+        let (policy, low_pct, warnings) = parse_power_policy(text);
+        assert_eq!(warnings, Vec::<String>::new());
+        assert!(render(text, &policy, low_pct).starts_with(text));
     }
 
     fn unescape(text: &str) -> String {
