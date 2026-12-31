@@ -44,7 +44,6 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
     "https://github.com/MasonRhodesDev/monitor-profiles",
-    "https://github.com/MasonRhodesDev/hyprstate",
     "https://github.com/MasonRhodesDev/slint-kit",
     "https://github.com/MasonRhodesDev/appearance-profiles",
     "https://github.com/MasonRhodesDev/linux-multi-theme-toggle",

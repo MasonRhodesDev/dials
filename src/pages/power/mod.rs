@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use hyprstate_fsm::power::{PowerPolicy, PowerProfile};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+use crate::hyprstate::policy::{PowerPolicy, PowerProfile};
 use crate::{AppState, AppWindow};
 
 pub mod power_io;
