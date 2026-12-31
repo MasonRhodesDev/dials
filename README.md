@@ -137,6 +137,28 @@ Wayland compositor. Packaged
 Fedora/Arch installs put the binary in `/usr/bin` and a Settings desktop
 entry in `/usr/share/applications`.
 
+## Install with Nix
+
+The flake supports `x86_64-linux` and `aarch64-linux`. Build dials, or install
+it into your profile:
+
+```sh
+nix build github:MasonRhodesDev/dials
+nix profile install github:MasonRhodesDev/dials
+```
+
+To use it from your own flake, add the input:
+
+```nix
+inputs.dials.url = "github:MasonRhodesDev/dials";
+```
+
+Then use `inputs.dials.packages.${system}.default`, or add
+`inputs.dials.overlays.default` to `nixpkgs.overlays` and use `pkgs.dials`.
+
+In a checkout, `nix develop` opens a shell with the Rust toolchain, and
+`nix flake check` builds the package and runs the tests.
+
 ## QA in a VM
 
 The Users and System write paths have [hypr-qa](https://github.com/MasonRhodesDev/hypr-qa)
