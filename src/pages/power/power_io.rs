@@ -129,4 +129,53 @@ mod tests {
         assert!(out.contains("#@ battery-low-percent = 20"));
         assert!(!out.contains("#@ ac = performance"));
     }
+
+    fn unescape(text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find('\\') {
+            out.push_str(&rest[..at]);
+            rest = &rest[at + 1..];
+            if let Some(hex) = rest.strip_prefix("u{") {
+                let (code, tail) = hex.split_once('}').unwrap();
+                out.push(char::from_u32(u32::from_str_radix(code, 16).unwrap()).unwrap());
+                rest = tail;
+            } else {
+                out.push(match rest.as_bytes()[0] {
+                    b'n' => '\n',
+                    b'r' => '\r',
+                    b't' => '\t',
+                    other => panic!("unknown escape {other}"),
+                });
+                rest = &rest[1..];
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    fn transcript() -> String {
+        let (edited, edited_pct, _) = parse_power_policy(
+            "#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low-percent = 33\n",
+        );
+        let mut out = String::new();
+        for case in include_str!("power_conf_cases.txt").lines() {
+            let text = unescape(case);
+            let (policy, low_pct, warnings) = parse_power_policy(&text);
+            out.push_str(&format!("conf {case}\n"));
+            for warning in warnings {
+                out.push_str(&format!("warn {}\n", warning.escape_default()));
+            }
+            let same = render(&text, &policy, low_pct);
+            let changed = render(&text, &edited, edited_pct);
+            out.push_str(&format!("same {}\n", same.escape_default()));
+            out.push_str(&format!("edit {}\n", changed.escape_default()));
+        }
+        out
+    }
+
+    #[test]
+    fn power_conf_reads_and_writes_match_recorded_output() {
+        assert_eq!(transcript(), include_str!("power_conf_recorded.txt"));
+    }
 }
