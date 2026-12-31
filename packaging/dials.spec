@@ -4,7 +4,7 @@
 %bcond_without check
 
 Name:           dials
-Version:        0.5.3
+Version:        0.5.4
 Release:        1%{?dist}
 Summary:        Desktop settings: displays, power, users, system and a settings hub
 License:        MIT
@@ -107,6 +107,13 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/dials.desktop
 %{_datadir}/applications/dials.desktop
 
 %changelog
+* Wed Dec 30 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.4-1
+- Appearance: the lmtt settings follow the schema that the installed lmtt
+  ships, so the page shows the fields and defaults of that version.
+- Appearance: a number outside the range of the lmtt schema is refused.
+- Security: update serde_json, url, pulldown-cmark, rustix and tokio, which
+  closes the known advisories against them.
+
 * Tue Dec 29 2026 Mason Rhodes <mrhodesdev@gmail.com> - 0.5.3-1
 - Update zbus and zvariant for RUSTSEC-2026-0740 and RUSTSEC-2026-0741
 
