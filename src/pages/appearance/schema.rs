@@ -47,6 +47,8 @@ pub struct Field {
     pub kind: Kind,
     pub default: Value,
     pub options: Options,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
 
 impl Field {
@@ -141,6 +143,8 @@ pub fn parse(text: &str) -> Result<Vec<Field>, String> {
                 kind,
                 default: f.get("default").cloned().unwrap_or(Value::Null),
                 options,
+                min: f.get("min").and_then(Value::as_f64),
+                max: f.get("max").and_then(Value::as_f64),
             });
         }
     }
@@ -176,7 +180,9 @@ mod tests {
         );
         assert_eq!(fields[1].kind, Kind::Bool);
         assert_eq!(fields[2].kind, Kind::Number);
+        assert_eq!((fields[2].min, fields[2].max), (Some(1.0), Some(60.0)));
         assert_eq!(fields[3].kind, Kind::Path);
+        assert_eq!((fields[3].min, fields[3].max), (None, None));
         let g = &fields[4];
         assert_eq!(g.section, "theme_profiles.dark");
         assert_eq!(g.options, Options::Provider("lmtt_gtk_themes".into()));

@@ -367,36 +367,50 @@ fn patch_row(ui: &AppWindow, state: &Rc<RefCell<AppState>>, key: &str) {
     ui.set_appearance_dirty(!a.pending.is_empty());
 }
 
+fn parse_text(f: &Field, text: &str) -> Result<Value, String> {
+    let (value, number) = match f.kind {
+        Kind::Number => {
+            let number = text.trim().parse::<i64>().map_err(|_| "needs a number")?;
+            (Value::from(number), number as f64)
+        }
+        Kind::Float => {
+            let number = text.trim().parse::<f64>().map_err(|_| "needs a number")?;
+            (Value::from(number), number)
+        }
+        _ => return Ok(Value::from(text)),
+    };
+    if let Some(min) = f.min.filter(|min| number < *min) {
+        return Err(format!("must be at least {min}"));
+    }
+    if let Some(max) = f.max.filter(|max| number > *max) {
+        return Err(format!("must be at most {max}"));
+    }
+    if !number.is_finite() {
+        return Err("needs a number".into());
+    }
+    Ok(value)
+}
+
 fn field_text(ui: &AppWindow, state: &Rc<RefCell<AppState>>, key: &str, text: &str) {
-    let parsed = {
-        let st = state.borrow();
-        let Some(f) = field_by_key(&st.appearance, key) else {
-            return;
-        };
-        match f.kind {
-            Kind::Number => match text.trim().parse::<i64>() {
-                Ok(i) => Some(Value::from(i)),
-                Err(_) => None,
-            },
-            Kind::Float => match text.trim().parse::<f64>() {
-                Ok(x) => Some(Value::from(x)),
-                Err(_) => None,
-            },
-            _ => Some(Value::from(text)),
+    let mut st = state.borrow_mut();
+    let a = &mut st.appearance;
+    let Some(f) = field_by_key(a, key) else {
+        return;
+    };
+    let status = match parse_text(f, text) {
+        Ok(value) => {
+            a.pending.insert(key.to_string(), value);
+            String::new()
+        }
+        Err(problem) => {
+            a.pending.remove(key);
+            format!("{key}: {problem}.")
         }
     };
-    match parsed {
-        Some(v) => {
-            state
-                .borrow_mut()
-                .appearance
-                .pending
-                .insert(key.to_string(), v);
-            ui.set_appearance_dirty(true);
-            ui.set_appearance_status("".into());
-        }
-        None => ui.set_appearance_status(format!("{key}: needs a number.").into()),
-    }
+    let dirty = !a.pending.is_empty();
+    drop(st);
+    ui.set_appearance_dirty(dirty);
+    ui.set_appearance_status(status.into());
 }
 
 fn field_toggle(ui: &AppWindow, state: &Rc<RefCell<AppState>>, key: &str, on: bool) {
@@ -579,6 +593,8 @@ mod tests {
             kind,
             default,
             options,
+            min: None,
+            max: None,
         }
     }
 
@@ -628,5 +644,21 @@ mod tests {
         let row = row_for(&a, &x);
         assert_eq!(row.kind.as_str(), "number");
         assert_eq!(row.value.as_str(), "0.95");
+    }
+
+    #[test]
+    fn numbers_outside_the_range_of_the_schema_are_refused() {
+        let mut f = field(Kind::Number, serde_json::json!(10), Options::None);
+        f.min = Some(1.0);
+        f.max = Some(60.0);
+        assert_eq!(parse_text(&f, " 60 ").unwrap().as_integer(), Some(60));
+        assert_eq!(parse_text(&f, "-1").unwrap_err(), "must be at least 1");
+        assert_eq!(parse_text(&f, "61").unwrap_err(), "must be at most 60");
+        assert_eq!(parse_text(&f, "").unwrap_err(), "needs a number");
+        let float = field(Kind::Float, serde_json::json!(0.0), Options::None);
+        assert_eq!(parse_text(&float, "0.5").unwrap().as_float(), Some(0.5));
+        assert_eq!(parse_text(&float, "NaN").unwrap_err(), "needs a number");
+        let path = field(Kind::Path, serde_json::json!(""), Options::None);
+        assert_eq!(parse_text(&path, "-1").unwrap().as_str(), Some("-1"));
     }
 }
