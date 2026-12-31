@@ -11,20 +11,20 @@ pub fn config_path() -> Option<PathBuf> {
     Some(dirs.config_dir("lmtt").join("config.toml"))
 }
 
-/// lmtt-config refreshes `~/.config/lmtt/config-schema.json` on every run;
-/// a packaged copy under a data dir (`lmtt/config-schema.json`) is the
-/// fallback for a box that never ran it.
 pub fn schema_path() -> Option<PathBuf> {
     let dirs = xdg_paths::ConfigDirs::from_env().ok()?;
-    let user = dirs.config_dir("lmtt").join("config-schema.json");
-    if user.is_file() {
-        return Some(user);
-    }
     let xdg = std::env::var("XDG_DATA_DIRS").ok();
-    crate::entries::data_dirs(dirs.data_home(), xdg.as_deref())
-        .into_iter()
-        .map(|d| d.join("lmtt/config-schema.json"))
-        .find(|p| p.is_file())
+    let data_dirs = crate::entries::data_dirs(dirs.data_home(), xdg.as_deref());
+    installed_or_user_schema(&data_dirs, &dirs.config_dir("lmtt"))
+}
+
+fn installed_or_user_schema(data_dirs: &[PathBuf], user_lmtt_dir: &Path) -> Option<PathBuf> {
+    data_dirs
+        .iter()
+        .map(|dir| dir.join("lmtt"))
+        .chain([user_lmtt_dir.to_path_buf()])
+        .map(|dir| dir.join("config-schema.json"))
+        .find(|path| path.is_file())
 }
 
 /// Missing file → empty document (lmtt itself runs on defaults then).
@@ -139,6 +139,29 @@ mod tests {
         assert_eq!(
             get(&again, "general", "use_matugen").and_then(|v| v.as_bool()),
             Some(false)
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_installed_schema_wins_over_a_copy_an_older_lmtt_left() {
+        let dir = std::env::temp_dir().join(format!("dials-schema-{}", std::process::id()));
+        let data_dirs = [dir.join("local"), dir.join("system")];
+        let user = dir.join("config/lmtt");
+        let installed = dir.join("system/lmtt");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&installed).unwrap();
+
+        assert_eq!(installed_or_user_schema(&data_dirs, &user), None);
+        std::fs::write(user.join("config-schema.json"), "{}").unwrap();
+        assert_eq!(
+            installed_or_user_schema(&data_dirs, &user),
+            Some(user.join("config-schema.json"))
+        );
+        std::fs::write(installed.join("config-schema.json"), "{}").unwrap();
+        assert_eq!(
+            installed_or_user_schema(&data_dirs, &user),
+            Some(installed.join("config-schema.json"))
         );
         std::fs::remove_dir_all(&dir).ok();
     }

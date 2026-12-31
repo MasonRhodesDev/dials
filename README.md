@@ -62,8 +62,9 @@ lmtt reload module; the lock screen and greeter (vigil) follow immediately.
 ## Appearance
 
 The page draws the same schema `lmtt-config` renders in the terminal
-(`~/.config/lmtt/config-schema.json`, refreshed by every `lmtt-config` run,
-or a packaged `lmtt/config-schema.json` under the XDG data dirs). Option
+(the `lmtt/config-schema.json` that lmtt installs under the XDG data dirs, or
+without one the `~/.config/lmtt/config-schema.json` that `lmtt-config`
+writes on every run). Option
 lists come from lmtt-core's own detectors (installed GTK, icon and cursor
 themes, fonts, VS Code and Neovim themes). Dark/Light switches at once
 (`lmtt switch <mode>`); every other change waits for **Apply**, which
