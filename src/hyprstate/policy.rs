@@ -94,6 +94,7 @@ pub fn parse_power_policy(text: &str) -> (PowerPolicy, u8, Vec<String>) {
                 }
                 continue;
             }
+            "lid-grace" | "lid-ac" | "kbd" | "kbd-idle" | "kbd-dark-lux" => continue,
             other => {
                 warnings.push(format!("unknown directive {other:?}"));
                 continue;

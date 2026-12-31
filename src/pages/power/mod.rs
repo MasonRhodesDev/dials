@@ -176,7 +176,7 @@ fn save_power_policy(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
             ui.set_status_text("Wrote power.conf.".into());
             refresh(ui, state);
         }
-        Err(e) => ui.set_status_text(format!("power.conf: {e}").into()),
+        Err(e) => ui.set_status_text(format!("power.conf was not saved: {e}").into()),
     }
 }
 

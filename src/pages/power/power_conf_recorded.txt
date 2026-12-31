@@ -96,11 +96,6 @@ warn lid must be present|absent, got \"Absent\" \u{2014} using present
 same #@ lid = bogus\n#@ lid = Absent\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
 edit #@ lid = bogus\n#@ lid = Absent\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
 conf #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n
-warn unknown directive \"lid-grace\"
-warn unknown directive \"lid-ac\"
-warn unknown directive \"kbd\"
-warn unknown directive \"kbd-idle\"
-warn unknown directive \"kbd-dark-lux\"
 same #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
 edit #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
 conf #@ unknown = 1\n#@ battery-lo = balanced\n#@ battery-low- = balanced\n
