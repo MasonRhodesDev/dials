@@ -4,7 +4,7 @@
 //!
 //! Layout is a left→right flowchart: inputs → questions → state → effects,
 //! with orthogonal edges that dock to node borders (not floating beziers).
-use hyprstate_fsm::power::{BaseState, PowerPolicy};
+use crate::hyprstate::policy::{PowerPolicy, PowerProfile};
 
 const PAD: f32 = 8.0;
 const GUTTER: f32 = 64.0;
@@ -584,7 +584,7 @@ pub fn power_graph(
     } else {
         format!("Apply power profile ({desired})\nFrom power.conf map")
     };
-    let would = |b: BaseState| format!("Would map to {}", policy.for_base(b).as_str());
+    let would = |profile: PowerProfile| format!("Would map to {}", profile.as_str());
     cascade(
         Reading::Exclusive,
         &[
@@ -609,7 +609,7 @@ pub fn power_graph(
                 fx_label: if win == "docked-ac" {
                     apply.clone()
                 } else {
-                    would(BaseState::DockedAc)
+                    would(policy.docked_ac)
                 },
                 taken: win == "docked-ac",
                 proven: win == "docked-ac",
@@ -624,7 +624,7 @@ pub fn power_graph(
                 fx_label: if win == "ac" {
                     apply.clone()
                 } else {
-                    would(BaseState::Ac)
+                    would(policy.ac)
                 },
                 taken: win == "ac",
                 proven: win == "ac",
@@ -639,7 +639,7 @@ pub fn power_graph(
                 fx_label: if win == "battery-low" {
                     apply.clone()
                 } else {
-                    would(BaseState::BatteryLow)
+                    would(policy.battery_low)
                 },
                 taken: win == "battery-low",
                 proven: win == "battery-low",
@@ -654,7 +654,7 @@ pub fn power_graph(
                 fx_label: if win == "battery" {
                     apply
                 } else {
-                    would(BaseState::Battery)
+                    would(policy.battery)
                 },
                 taken: win == "battery",
                 proven: win == "battery",

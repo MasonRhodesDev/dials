@@ -62,11 +62,6 @@ git = "https://github.com/MasonRhodesDev/monitor-profiles"
 rev = "64d5d1e"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/MasonRhodesDev/hyprstate?rev=746bbd2608f19e7e9ac5113131710f54f6c98f9e"]
-git = "https://github.com/MasonRhodesDev/hyprstate"
-rev = "746bbd2608f19e7e9ac5113131710f54f6c98f9e"
-replace-with = "vendored-sources"
-
 [source."git+https://github.com/MasonRhodesDev/slint-kit?rev=f5e46b96e2f44c2bdd16eef04eb00a59e9080ab7"]
 git = "https://github.com/MasonRhodesDev/slint-kit"
 rev = "f5e46b96e2f44c2bdd16eef04eb00a59e9080ab7"

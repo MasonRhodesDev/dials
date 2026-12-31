@@ -11,6 +11,8 @@ use slint::ComponentHandle;
 
 use crate::{AppState, AppWindow};
 
+#[cfg(feature = "power")]
+pub mod policy;
 pub mod telemetry;
 
 #[derive(Default)]
