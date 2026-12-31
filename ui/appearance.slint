@@ -95,7 +95,7 @@ export component AppearancePage inherits VerticalLayout {
                 if i == 0 || root.fields[i - 1].section != f.section: KitTitle {
                     text: f.section;
                 }
-                if i == 0 || root.fields[i - 1].section != f.section || root.fields[i - 1].subsection != f.subsection: KitLabel {
+                if f.subsection != "" && (i == 0 || root.fields[i - 1].section != f.section || root.fields[i - 1].subsection != f.subsection): KitLabel {
                     text: f.subsection;
                 }
                 KitField {
