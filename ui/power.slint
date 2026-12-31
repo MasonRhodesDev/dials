@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import {
     KitButton, KitComboBox, KitLineEdit,
-    KitMuted, KitTitle, KitLabel, KitField, KitDisclosure,
+    KitMuted, KitTitle, KitLabel, KitWarning, KitField, KitDisclosure,
     KitVStack, KitHStack, KitSpacer
 } from "widgets.slint";
 
@@ -26,9 +26,11 @@ export component PowerPage inherits VerticalLayout {
     in property <[string]> battery-sensors: [];
     in-out property <int> battery-sensor-index: 0;
     in-out property <bool> show-sensors: false;
+    in property <bool> policy-readable: true;
+    in property <string> policy-warning;
     in property <string> status-text;
 
-    callback policy-changed();
+    callback policy-changed(string, int);
     callback low-percent-changed(string);
     callback sensor-lid-changed(int);
     callback sensor-ac-changed(int);
@@ -62,54 +64,48 @@ export component PowerPage inherits VerticalLayout {
     KitVStack {
         gap: "form";
         KitLabel { text: "Policy"; }
+        if root.policy-warning != "": KitWarning { text: root.policy-warning; }
         KitField {
             label: "docked-ac";
             KitComboBox {
                 model: root.profiles;
-                current-index: root.docked-ac-index;
-                selected(i) => {
-                    root.docked-ac-index = i;
-                    root.policy-changed();
-                }
+                current-index <=> root.docked-ac-index;
+                enabled: root.policy-readable;
+                selected(i) => { root.policy-changed("docked-ac", i); }
             }
         }
         KitField {
             label: "ac";
             KitComboBox {
                 model: root.profiles;
-                current-index: root.ac-index;
-                selected(i) => {
-                    root.ac-index = i;
-                    root.policy-changed();
-                }
+                current-index <=> root.ac-index;
+                enabled: root.policy-readable;
+                selected(i) => { root.policy-changed("ac", i); }
             }
         }
         KitField {
             label: "battery";
             KitComboBox {
                 model: root.profiles;
-                current-index: root.battery-index;
-                selected(i) => {
-                    root.battery-index = i;
-                    root.policy-changed();
-                }
+                current-index <=> root.battery-index;
+                enabled: root.policy-readable;
+                selected(i) => { root.policy-changed("battery", i); }
             }
         }
         KitField {
             label: "battery-low";
             KitComboBox {
                 model: root.profiles;
-                current-index: root.battery-low-index;
-                selected(i) => {
-                    root.battery-low-index = i;
-                    root.policy-changed();
-                }
+                current-index <=> root.battery-low-index;
+                enabled: root.policy-readable;
+                selected(i) => { root.policy-changed("battery-low", i); }
             }
         }
         KitField {
             label: "battery-low-percent";
             KitLineEdit {
-                text: root.low-percent;
+                text <=> root.low-percent;
+                enabled: root.policy-readable;
                 edited(t) => { root.low-percent-changed(t); }
             }
         }

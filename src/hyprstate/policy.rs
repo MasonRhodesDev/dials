@@ -52,10 +52,7 @@ impl Default for PowerPolicy {
 }
 
 pub fn parse_directive(line: &str) -> Option<(&str, &str)> {
-    let rest = line
-        .strip_prefix("#@")
-        .or_else(|| line.strip_prefix("--@"))?;
-    let (key, val) = rest.split_once('=')?;
+    let (key, val) = line.strip_prefix("#@")?.split_once('=')?;
     let (key, val) = (key.trim(), val.trim());
     let key_ok = key.starts_with(|c: char| c.is_ascii_lowercase())
         && key.chars().all(|c| c.is_ascii_lowercase() || c == '-');

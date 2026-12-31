@@ -1,50 +1,50 @@
 conf 
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf # only a comment\n
-same # only a comment\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit # only a comment\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save # only a comment\n#@ ac = power-saver\n
+save # only a comment\n#@ battery-low-percent = 33\n
 conf \n\n
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save \n\n#@ ac = power-saver\n
+save \n\n#@ battery-low-percent = 33\n
 conf #@ docked-ac = performance\n#@ ac = performance\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 20\n
-same #@ docked-ac = performance\n#@ ac = performance\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 20\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ docked-ac = performance\n#@ ac = power-saver\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 20\n
+save #@ docked-ac = performance\n#@ ac = performance\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
 conf # mine\n\n#@ ac = performance\n# between\n#@ battery = balanced\n# last\n
-same # mine\n\n# between\n# last\n\n#@ docked-ac = balanced\n#@ ac = performance\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit # mine\n\n# between\n# last\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save # mine\n\n#@ ac = power-saver\n# between\n#@ battery = balanced\n# last\n
+save # mine\n\n#@ ac = performance\n# between\n#@ battery = balanced\n# last\n#@ battery-low-percent = 33\n
 conf # no newline at the end\n#@ ac = power-saver
-same # no newline at the end\n\n#@ docked-ac = balanced\n#@ ac = power-saver\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit # no newline at the end\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save # no newline at the end\n#@ ac = power-saver
+save # no newline at the end\n#@ ac = power-saver\n#@ battery-low-percent = 33\n
 conf # blank line at the end\n#@ ac = power-saver\n\n
-same # blank line at the end\n\n#@ docked-ac = balanced\n#@ ac = power-saver\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit # blank line at the end\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save # blank line at the end\n#@ ac = power-saver\n\n
+save # blank line at the end\n#@ ac = power-saver\n\n#@ battery-low-percent = 33\n
 conf # crlf\r\n#@ ac = performance\r\n#@ battery-low-percent = 30\r\n
-same # crlf\n\n#@ docked-ac = balanced\n#@ ac = performance\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 30\n
-edit # crlf\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save # crlf\r\n#@ ac = power-saver\r\n#@ battery-low-percent = 30\r\n
+save # crlf\r\n#@ ac = performance\r\n#@ battery-low-percent = 33\r\n
 conf #@ac=performance\n#@   battery   =   balanced   \n#@\tbattery-low\t=\tbalanced\t\n
-same #@ docked-ac = balanced\n#@ ac = performance\n#@ battery = balanced\n#@ battery-low = balanced\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = power-saver\n#@   battery   =   balanced   \n#@\tbattery-low\t=\tbalanced\t\n
+save #@ac=performance\n#@   battery   =   balanced   \n#@\tbattery-low\t=\tbalanced\t\n#@ battery-low-percent = 33\n
 conf   #@ ac = performance\n# @ ac = performance\n## #@ ac = performance\n
-same   #@ ac = performance\n# @ ac = performance\n## #@ ac = performance\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit   #@ ac = performance\n# @ ac = performance\n## #@ ac = performance\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save   #@ ac = performance\n# @ ac = performance\n## #@ ac = performance\n#@ ac = power-saver\n
+save   #@ ac = performance\n# @ ac = performance\n## #@ ac = performance\n#@ battery-low-percent = 33\n
 conf --@ ac = performance\n--@ battery-low-percent = 40\n--@ other = x\n-- plain\n
-same --@ other = x\n-- plain\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit --@ other = x\n-- plain\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save --@ ac = performance\n--@ battery-low-percent = 40\n--@ other = x\n-- plain\n#@ ac = power-saver\n
+save --@ ac = performance\n--@ battery-low-percent = 40\n--@ other = x\n-- plain\n#@ battery-low-percent = 33\n
 conf #@ ac = turbo\n#@ docked-ac = Performance\n#@ battery = \n#@ battery-low = power-saver # note\n
 warn ac must be one of power-saver|balanced|performance, got \"turbo\" \u{2014} using balanced
 warn docked-ac must be one of power-saver|balanced|performance, got \"Performance\" \u{2014} using balanced
 warn ignoring malformed directive: \"#@ battery = \"
 warn battery-low must be one of power-saver|balanced|performance, got \"power-saver # note\" \u{2014} using power-saver
-same #@ battery = \n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ battery = \n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = power-saver\n#@ docked-ac = Performance\n#@ battery = \n#@ battery-low = power-saver # note\n
+save #@ ac = turbo\n#@ docked-ac = Performance\n#@ battery = \n#@ battery-low = power-saver # note\n#@ battery-low-percent = 33\n
 conf #@ ac = performance\n#@ ac = turbo\n
 warn ac must be one of power-saver|balanced|performance, got \"turbo\" \u{2014} using performance
-same #@ docked-ac = balanced\n#@ ac = performance\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = performance\n#@ ac = power-saver\n
+save #@ ac = performance\n#@ ac = turbo\n#@ battery-low-percent = 33\n
 conf #@ ac = performance\n#@ ac = power-saver\n
-same #@ docked-ac = balanced\n#@ ac = power-saver\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = performance\n#@ ac = power-saver\n
+save #@ ac = performance\n#@ ac = power-saver\n#@ battery-low-percent = 33\n
 conf #@ ac = performance = x\n#@ ac performance\n#@ = performance\n#@\n#@ Ac = performance\n#@ -ac = performance\n#@ ac2 = performance\n
 warn ac must be one of power-saver|balanced|performance, got \"performance = x\" \u{2014} using balanced
 warn ignoring malformed directive: \"#@ ac performance\"
@@ -53,63 +53,63 @@ warn ignoring malformed directive: \"#@\"
 warn ignoring malformed directive: \"#@ Ac = performance\"
 warn ignoring malformed directive: \"#@ -ac = performance\"
 warn ignoring malformed directive: \"#@ ac2 = performance\"
-same #@ ac performance\n#@ = performance\n#@\n#@ Ac = performance\n#@ -ac = performance\n#@ ac2 = performance\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ ac performance\n#@ = performance\n#@\n#@ Ac = performance\n#@ -ac = performance\n#@ ac2 = performance\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = power-saver\n#@ ac performance\n#@ = performance\n#@\n#@ Ac = performance\n#@ -ac = performance\n#@ ac2 = performance\n
+save #@ ac = performance = x\n#@ ac performance\n#@ = performance\n#@\n#@ Ac = performance\n#@ -ac = performance\n#@ ac2 = performance\n#@ battery-low-percent = 33\n
 conf #@ battery-low-percent = 0\n
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 1\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = 0\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = 99\n
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 50\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = 99\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = -5\n
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 1\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = -5\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = +7\n
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 7\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = +7\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = 20%\n
 warn bad battery-low-percent \"20%\"
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = 20%\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = 12.5\n
 warn bad battery-low-percent \"12.5\"
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = 12.5\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = 99999999999999999999\n
 warn bad battery-low-percent \"99999999999999999999\"
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = 99999999999999999999\n#@ ac = power-saver\n
+save #@ battery-low-percent = 33\n
 conf #@ battery-low-percent = 25\n#@ battery-low-percent = low\n
 warn bad battery-low-percent \"low\"
-same #@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 25\n
-edit #@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ battery-low-percent = 25\n#@ battery-low-percent = low\n#@ ac = power-saver\n
+save #@ battery-low-percent = 25\n#@ battery-low-percent = 33\n
 conf #@ lid = present\n#@ ac = performance\n
-same #@ lid = present\n\n#@ docked-ac = balanced\n#@ ac = performance\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ lid = present\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ lid = present\n#@ ac = power-saver\n
+save #@ lid = present\n#@ ac = performance\n#@ battery-low-percent = 33\n
 conf #@ lid = absent\n#@ lid = bogus\n
 warn lid must be present|absent, got \"bogus\" \u{2014} using absent
-same #@ lid = absent\n#@ lid = bogus\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ lid = absent\n#@ lid = bogus\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ lid = absent\n#@ lid = bogus\n#@ ac = power-saver\n
+save #@ lid = absent\n#@ lid = bogus\n#@ battery-low-percent = 33\n
 conf #@ lid = bogus\n#@ lid = Absent\n
 warn lid must be present|absent, got \"bogus\" \u{2014} using present
 warn lid must be present|absent, got \"Absent\" \u{2014} using present
-same #@ lid = bogus\n#@ lid = Absent\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ lid = bogus\n#@ lid = Absent\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ lid = bogus\n#@ lid = Absent\n#@ ac = power-saver\n
+save #@ lid = bogus\n#@ lid = Absent\n#@ battery-low-percent = 33\n
 conf #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n
-same #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n#@ ac = power-saver\n
+save #@ lid-grace = 10\n#@ lid-ac = defer\n#@ kbd = auto\n#@ kbd-idle = 30\n#@ kbd-dark-lux = 5\n#@ battery-low-percent = 33\n
 conf #@ unknown = 1\n#@ battery-lo = balanced\n#@ battery-low- = balanced\n
 warn unknown directive \"unknown\"
 warn unknown directive \"battery-lo\"
 warn unknown directive \"battery-low-\"
-same #@ unknown = 1\n#@ battery-lo = balanced\n#@ battery-low- = balanced\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ unknown = 1\n#@ battery-lo = balanced\n#@ battery-low- = balanced\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ unknown = 1\n#@ battery-lo = balanced\n#@ battery-low- = balanced\n#@ ac = power-saver\n
+save #@ unknown = 1\n#@ battery-lo = balanced\n#@ battery-low- = balanced\n#@ battery-low-percent = 33\n
 conf #@ ac = "performance"\n#@ battery = \u{e9}co\n#@ \u{e9} = balanced\n# \u{2603}\n
 warn ac must be one of power-saver|balanced|performance, got \"\\\"performance\\\"\" \u{2014} using balanced
 warn battery must be one of power-saver|balanced|performance, got \"\u{e9}co\" \u{2014} using power-saver
 warn ignoring malformed directive: \"#@ \u{e9} = balanced\"
-same #@ \u{e9} = balanced\n# \u{2603}\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit #@ \u{e9} = balanced\n# \u{2603}\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save #@ ac = power-saver\n#@ battery = \u{e9}co\n#@ \u{e9} = balanced\n# \u{2603}\n
+save #@ ac = \"performance\"\n#@ battery = \u{e9}co\n#@ \u{e9} = balanced\n# \u{2603}\n#@ battery-low-percent = 33\n
 conf $exec = something\nac = performance\n#@ ac = balanced\ntrailing text
-same $exec = something\nac = performance\ntrailing text\n\n#@ docked-ac = balanced\n#@ ac = balanced\n#@ battery = power-saver\n#@ battery-low = power-saver\n#@ battery-low-percent = 15\n
-edit $exec = something\nac = performance\ntrailing text\n\n#@ docked-ac = performance\n#@ ac = balanced\n#@ battery = balanced\n#@ battery-low = power-saver\n#@ battery-low-percent = 33\n
+save $exec = something\nac = performance\n#@ ac = power-saver\ntrailing text
+save $exec = something\nac = performance\n#@ ac = balanced\ntrailing text\n#@ battery-low-percent = 33\n

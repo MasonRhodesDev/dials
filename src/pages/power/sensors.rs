@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use xdg_paths::ConfigDirs;
 
 const LID_DIR: &str = "/proc/acpi/button/lid";
 const SUPPLY_DIR: &str = "/sys/class/power_supply";
@@ -66,19 +67,19 @@ pub struct SensorReading {
     pub battery_options: Vec<SensorOption>,
 }
 
-pub fn config_path() -> PathBuf {
-    hypr_dir().join("dials.json")
+pub fn hypr_dir() -> Result<PathBuf, String> {
+    hypr_dir_in(ConfigDirs::from_env())
 }
 
-pub fn hypr_dir() -> PathBuf {
-    match xdg_paths::ConfigDirs::from_env() {
-        Ok(dirs) => dirs.config_dir("hypr"),
-        Err(_) => PathBuf::new(),
-    }
+fn hypr_dir_in(dirs: Result<ConfigDirs, xdg_paths::Error>) -> Result<PathBuf, String> {
+    dirs.map(|dirs| dirs.config_dir("hypr"))
+        .map_err(|e| e.to_string())
 }
 
 pub fn load_picks() -> SensorPicks {
-    let text = fs::read_to_string(config_path()).unwrap_or_default();
+    let text = hypr_dir()
+        .and_then(|dir| fs::read_to_string(dir.join("dials.json")).map_err(|e| e.to_string()))
+        .unwrap_or_default();
     if text.is_empty() {
         return SensorPicks::default();
     }
@@ -86,9 +87,9 @@ pub fn load_picks() -> SensorPicks {
 }
 
 pub fn save_picks(picks: &SensorPicks) -> Result<(), String> {
-    let dir = hypr_dir();
+    let dir = hypr_dir()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = config_path();
+    let path = dir.join("dials.json");
     let tmp = path.with_extension("json.tmp");
     let body = serde_json::to_string_pretty(picks).map_err(|e| e.to_string())?;
     fs::write(&tmp, body).map_err(|e| e.to_string())?;
@@ -414,8 +415,10 @@ fn hypridle_journal_tail() -> String {
 }
 
 fn hypridle_log_tail() -> String {
-    let path = hypr_dir().join("logs/hypridle.log");
-    read_tail(&path, 8192).unwrap_or_default()
+    hypr_dir()
+        .ok()
+        .and_then(|dir| read_tail(&dir.join("logs/hypridle.log"), 8192).ok())
+        .unwrap_or_default()
 }
 
 fn read_tail(path: &Path, bytes: u64) -> std::io::Result<String> {
@@ -477,6 +480,23 @@ fn resolve_battery(pick: &str, supplies: &[Supply]) -> (Option<f64>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hypr_dir_needs_a_config_folder() {
+        let dirs = |home: Option<&str>, config: Option<&str>| {
+            hypr_dir_in(ConfigDirs::from_os_vars(
+                home.map(Into::into),
+                config.map(Into::into),
+                None,
+            ))
+        };
+        assert!(dirs(None, None).is_err());
+        assert!(dirs(Some("/home/a"), Some("relative")).is_err());
+        assert_eq!(
+            dirs(Some("/home/a"), None),
+            Ok(PathBuf::from("/home/a/.config/hypr"))
+        );
+    }
 
     #[test]
     fn auto_lid_prefers_logind() {
